@@ -75,13 +75,15 @@ class CloudSyncDriver(StorageDriver):
         """返回当前 UTC ISO 时间戳。"""
         return time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
 
-    def _build_headers(self) -> dict[str, str]:
-        """构建 HTTP 请求头（含同步密钥）。"""
+    def _build_headers(self, workspace: str = "") -> dict[str, str]:
+        """构建 HTTP 请求头（含同步密钥和通行证）。"""
         headers: dict[str, str] = {
             "Content-Type": "application/json",
         }
         if self._secret_key:
             headers["X-Sync-Secret"] = self._secret_key
+        if workspace:
+            headers["X-Test-Passkey"] = workspace
         return headers
 
     @staticmethod
@@ -94,7 +96,7 @@ class CloudSyncDriver(StorageDriver):
             return meta.get("updated_at")
         return None
 
-    async def _fetch_cloud_metadata(self) -> dict[str, Any] | None:
+    async def _fetch_cloud_metadata(self, workspace: str = "") -> dict[str, Any] | None:
         """从云端获取元数据（仅 GET /metadata），失败时返回 None。"""
         if not self._api_url:
             logger.warning("CLOUD_API_URL 未配置，跳过云端同步")
@@ -105,7 +107,7 @@ class CloudSyncDriver(StorageDriver):
 
         try:
             async with httpx.AsyncClient(timeout=self._http_timeout) as client:
-                resp = await client.get(url, headers=self._build_headers())
+                resp = await client.get(url, headers=self._build_headers(workspace))
                 resp.raise_for_status()
                 data = resp.json()
                 logger.info("[CloudSync] 云端元数据获取成功: %s", data)
@@ -120,7 +122,7 @@ class CloudSyncDriver(StorageDriver):
             logger.warning("[CloudSync] 云端元数据非 JSON: %s", exc)
         return None
 
-    async def _download_from_cloud(self) -> dict[str, Any] | None:
+    async def _download_from_cloud(self, workspace: str = "") -> dict[str, Any] | None:
         """从云端下载完整草稿包裹（含 metadata），失败时返回 None。"""
         if not self._api_url:
             return None
@@ -130,7 +132,7 @@ class CloudSyncDriver(StorageDriver):
 
         try:
             async with httpx.AsyncClient(timeout=self._http_timeout) as client:
-                resp = await client.get(url, headers=self._build_headers())
+                resp = await client.get(url, headers=self._build_headers(workspace))
                 resp.raise_for_status()
                 wrapped = resp.json()
                 logger.info("[CloudSync] 云端草稿下载成功")
@@ -143,7 +145,7 @@ class CloudSyncDriver(StorageDriver):
             logger.warning("[CloudSync] 云端草稿非 JSON: %s", exc)
         return None
 
-    async def _push_to_cloud(self, wrapped: dict[str, Any]) -> bool:
+    async def _push_to_cloud(self, wrapped: dict[str, Any], workspace: str = "") -> bool:
         """推送全量数据到云端，成功返回 True。"""
         if not self._api_url:
             return False
@@ -155,7 +157,7 @@ class CloudSyncDriver(StorageDriver):
             async with httpx.AsyncClient(timeout=self._http_timeout) as client:
                 resp = await client.post(
                     url,
-                    headers=self._build_headers(),
+                    headers=self._build_headers(workspace),
                     json=wrapped,
                 )
                 resp.raise_for_status()
@@ -173,7 +175,7 @@ class CloudSyncDriver(StorageDriver):
 
     # ── save_draft ───────────────────────────────────────
 
-    def save_draft(self, data: dict[str, Any]) -> None:
+    def save_draft(self, data: dict[str, Any], workspace: str = "") -> None:
         """本地写入 + 云端推送（含冲突检测）。
 
         流程：
@@ -185,7 +187,7 @@ class CloudSyncDriver(StorageDriver):
         logger.info("[CloudSync] save_draft 被调用，准备本地写入 + 云端同步")
 
         # Step 1: 本地写入（带 metadata 包裹）
-        local_wrapped_before = self._local.read_wrapped_draft()
+        local_wrapped_before = self._local.read_wrapped_draft(workspace)
 
         old_version = (
             LocalJsonDriver._extract_version(local_wrapped_before) if local_wrapped_before else 0
@@ -198,11 +200,11 @@ class CloudSyncDriver(StorageDriver):
             },
             "data": data,
         }
-        self._local.write_wrapped_draft(new_wrapped)
+        self._local.write_wrapped_draft(new_wrapped, workspace)
 
         # Step 2: 异步检测云端冲突
         async def _sync() -> None:
-            cloud_meta = await self._fetch_cloud_metadata()
+            cloud_meta = await self._fetch_cloud_metadata(workspace)
             if cloud_meta is None:
                 # 云端不可达，仅本地保存。不阻断。
                 logger.warning("云端不可达，仅本地存档成功")
@@ -233,7 +235,7 @@ class CloudSyncDriver(StorageDriver):
                 )
 
             # 无冲突，推送
-            await self._push_to_cloud(new_wrapped)
+            await self._push_to_cloud(new_wrapped, workspace)
 
         try:
             loop = asyncio.get_event_loop()
@@ -270,7 +272,7 @@ class CloudSyncDriver(StorageDriver):
 
     # ── load_draft ───────────────────────────────────────
 
-    def load_draft(self) -> dict[str, Any] | None:
+    def load_draft(self, workspace: str = "") -> dict[str, Any] | None:
         """优先加载较新版本的草稿。
 
         流程：
@@ -278,13 +280,13 @@ class CloudSyncDriver(StorageDriver):
         2. 读取本地包裹
         3. 比较 updated_at → 云端更新则覆盖本地再加载；否则直接加载本地
         """
-        local_wrapped = self._local.read_wrapped_draft()
+        local_wrapped = self._local.read_wrapped_draft(workspace)
 
         async def _resolve() -> dict[str, Any] | None:
-            cloud_meta = await self._fetch_cloud_metadata()
+            cloud_meta = await self._fetch_cloud_metadata(workspace)
             if cloud_meta is None:
                 # 云端不可达，直接读本地
-                return self._local.load_draft()
+                return self._local.load_draft(workspace)
 
             cloud_ts = cloud_meta.get("updated_at", "")
             local_ts = self._extract_meta_updated_at(local_wrapped)
@@ -296,18 +298,18 @@ class CloudSyncDriver(StorageDriver):
                     cloud_ts,
                     local_ts or "N/A",
                 )
-                cloud_wrapped = await self._download_from_cloud()
+                cloud_wrapped = await self._download_from_cloud(workspace)
                 if cloud_wrapped is not None:
                     # 覆盖本地
-                    self._local.write_wrapped_draft(cloud_wrapped)
+                    self._local.write_wrapped_draft(cloud_wrapped, workspace)
                     return LocalJsonDriver._extract_data(cloud_wrapped)
 
                 logger.warning("云端下载失败，降级使用本地版本")
-                return self._local.load_draft()
+                return self._local.load_draft(workspace)
 
             # 本地版本更新或平齐 → 直接加载本地
             logger.info("本地版本较新或持平，直接加载本地")
-            return self._local.load_draft()
+            return self._local.load_draft(workspace)
 
         try:
             loop = asyncio.get_event_loop()
@@ -319,14 +321,14 @@ class CloudSyncDriver(StorageDriver):
                 return asyncio.run(_resolve())
         except (RuntimeError, Exception) as exc:
             logger.warning("云端加载异常(%s)，降级使用本地: %s", type(exc).__name__, exc)
-            return self._local.load_draft()
+            return self._local.load_draft(workspace)
 
     # ── ideas 暂时仅本地（后续可扩展）─────────────────────
 
-    def save_ideas(self, data: list[dict[str, Any]]) -> None:
+    def save_ideas(self, data: list[dict[str, Any]], workspace: str = "") -> None:
         """脑洞灵感库当前仅本地持久化，暂不涉及云端同步。"""
-        self._local.save_ideas(data)
+        self._local.save_ideas(data, workspace)
 
-    def load_ideas(self) -> list[dict[str, Any]] | None:
+    def load_ideas(self, workspace: str = "") -> list[dict[str, Any]] | None:
         """脑洞灵感库当前仅本地持久化。"""
-        return self._local.load_ideas()
+        return self._local.load_ideas(workspace)

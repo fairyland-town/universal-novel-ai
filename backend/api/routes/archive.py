@@ -5,13 +5,16 @@ from __future__ import annotations
 - GET /api/archive/load  : 前端首次打开时加载后端物理草稿
 - POST /api/archive/save : 关键生成步骤完成后前端主动推存档
 - POST /api/archive/finalize : 小说正式完结时删除草稿文件
+
+所有接口均需携带 X-Test-Passkey 请求头进行数据隔离。
 """
 
 import logging
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from api.deps import get_workspace
 from data import draft_manager
 from data.random_ideas_manager import get_random_ideas_manager
 
@@ -50,7 +53,7 @@ class SaveDraftRequest(BaseModel):
 
 
 @router.get("/load")
-async def load_draft() -> dict:
+async def load_draft(workspace: str = Depends(get_workspace)) -> dict:
     """加载后端物理草稿。
 
     前端首次打开时调用此接口。
@@ -58,7 +61,7 @@ async def load_draft() -> dict:
     否则返回 {"draft": null} 表明无草稿。
     """
     try:
-        data = draft_manager.load()
+        data = draft_manager.load(workspace)
         if data is None:
             return {"draft": None}
         return {"draft": data}
@@ -68,14 +71,14 @@ async def load_draft() -> dict:
 
 
 @router.post("/save")
-async def save_draft(req: SaveDraftRequest) -> dict:
+async def save_draft(req: SaveDraftRequest, workspace: str = Depends(get_workspace)) -> dict:
     """前端主动推送进度到后端物理草稿箱。
 
     每次成功生成世界观 / 批量生成角色 / 推演大纲 / 生成章节后调用，
     将整本书的快照写入 current_draft.json。
     """
     try:
-        draft_manager.save(req.model_dump())
+        draft_manager.save(req.model_dump(), workspace)
         return {"ok": True}
     except Exception as exc:
         logger.exception("存档失败")
@@ -83,7 +86,7 @@ async def save_draft(req: SaveDraftRequest) -> dict:
 
 
 @router.post("/finalize")
-async def finalize_novel(body: dict) -> dict:
+async def finalize_novel(body: dict, workspace: str = Depends(get_workspace)) -> dict:
     """小说正式完结，删除后端物理草稿文件 + 阅后即焚（物理删除被消耗的灵感脑洞）。
 
     请求体（可选）：
@@ -97,16 +100,17 @@ async def finalize_novel(body: dict) -> dict:
         source_inspiration_id = body.get("source_inspiration_id", "")
 
         # 操作 1：删除物理草稿文件
-        draft_manager.delete()
+        draft_manager.delete(workspace)
 
         # 操作 2：阅后即焚 — 物理删除被消耗的脑洞灵感
         if source_inspiration_id:
             manager = get_random_ideas_manager()
-            deleted = await manager.delete_idea(source_inspiration_id)
+            deleted = await manager.delete_idea(source_inspiration_id, workspace)
             if deleted:
                 logger.info(
-                    "✅ 完结时阅后即焚: 脑洞 %s 已物理删除",
+                    "完结时阅后即焚: 脑洞 %s 已物理删除 (workspace=%s)",
                     source_inspiration_id,
+                    workspace,
                 )
 
         return {"ok": True}
@@ -116,6 +120,6 @@ async def finalize_novel(body: dict) -> dict:
 
 
 @router.get("/exists")
-async def draft_exists() -> dict:
+async def draft_exists(workspace: str = Depends(get_workspace)) -> dict:
     """快速检查是否存在草稿。"""
-    return {"exists": draft_manager.exists()}
+    return {"exists": draft_manager.exists(workspace)}

@@ -15,6 +15,36 @@ import type {
 const API_BASE = ''
 const BASE = `${API_BASE}/api/generate`
 
+/* ── 通行证（Passkey）初始化 ────────────────── */
+
+const PASSKEY_STORAGE_KEY = 'novel_test_passkey'
+
+/**
+ * 应用启动时调用：检查 localStorage 中是否已有通行证，
+ * 没有则通过 prompt 弹窗获取，校验非空后存入 localStorage。
+ * 用户点击取消或输入为空时，alert 提示并 reload 重新索取。
+ */
+export function initPasskey(): void {
+  let passkey = localStorage.getItem(PASSKEY_STORAGE_KEY)
+  if (passkey && passkey.trim()) return
+
+  while (true) {
+    passkey = prompt('欢迎参与内测！请输入您的通行证（站长请输 comet 恢复历史数据）：')
+    if (passkey !== null && passkey.trim()) {
+      localStorage.setItem(PASSKEY_STORAGE_KEY, passkey.trim())
+      return
+    }
+    alert('必须输入通行证')
+    window.location.reload()
+    return // reload 后不会再执行到这里，留 return 保底
+  }
+}
+
+/** 从 localStorage 读取已存的通行证（调用前确保 initPasskey 已执行）。 */
+function getPasskey(): string {
+  return localStorage.getItem(PASSKEY_STORAGE_KEY) ?? ''
+}
+
 /**
  * 深度清洗所有字符串字段中的 ```json / ``` 标记——
  * 后端 _parse_json 降级时可能把包含代码块标记的原始 LLM 文本塞入字符串字段。
@@ -42,7 +72,10 @@ function deepCleanJsonMarkers<T>(data: T): T {
 async function post<T>(url: string, body: unknown): Promise<T> {
   const res = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Test-Passkey': getPasskey(),
+    },
     body: JSON.stringify(body),
   })
   if (!res.ok) {
@@ -280,7 +313,9 @@ export interface IdeaItemData {
 
 /** 获取后端动态管理的脑洞灵感库完整列表 */
 export function fetchIdeas() {
-  return fetch(INSPIRATIONS_BASE + '/ideas').then(r => {
+  return fetch(INSPIRATIONS_BASE + '/ideas', {
+    headers: { 'X-Test-Passkey': getPasskey() },
+  }).then(r => {
     if (!r.ok) throw new Error('获取脑洞列表失败')
     return r.json() as Promise<{ ideas: IdeaItemData[] }>
   })
@@ -366,7 +401,9 @@ export function saveDraftToBackend(state: {
 
 /** 从后端物理草稿箱加载整本书的快照。 */
 export function loadDraftFromBackend() {
-  return fetch(`${ARCHIVE_BASE}/load`).then((r) => {
+  return fetch(`${ARCHIVE_BASE}/load`, {
+    headers: { 'X-Test-Passkey': getPasskey() },
+  }).then((r) => {
     if (!r.ok) throw new Error('加载草稿失败')
     return r.json() as Promise<{ draft: Record<string, unknown> | null }>
   })
@@ -430,7 +467,10 @@ export async function fetchChapterStream(
 
   const res = await fetch(`${BASE}/chapter/stream`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Test-Passkey': getPasskey(),
+    },
     body: JSON.stringify({
       world_setting: worldSetting,
       characters,

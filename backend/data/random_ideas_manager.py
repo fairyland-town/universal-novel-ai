@@ -35,32 +35,40 @@ class RandomIdeasManager:
     - 支持物理删除（阅后即焚）
 
     底层使用 LocalJsonDriver 进行带 metadata 包裹的持久化。
+    支持 workspace 数据隔离：每个 workspace 的脑洞数据独立管理。
     """
 
     def __init__(self) -> None:
         self._ideas: list[dict[str, Any]] = []
+        self._current_workspace: str = ""
         self._lock = asyncio.Lock()
         self._driver = LocalJsonDriver()
-        self._load_from_disk()
+        self._load_from_disk("")
 
     # ------------------------------------------------------------------
     # 磁盘 I/O（通过 LocalJsonDriver）
     # ------------------------------------------------------------------
 
-    def _load_from_disk(self) -> None:
+    def _ensure_workspace_loaded(self, workspace: str) -> None:
+        """确保当前内存中加载的是指定 workspace 的数据。"""
+        if self._current_workspace != workspace:
+            self._load_from_disk(workspace)
+
+    def _load_from_disk(self, workspace: str) -> None:
         """从 JSON 文件加载预设脑洞到内存。"""
-        data = self._driver.load_ideas()
+        self._current_workspace = workspace
+        data = self._driver.load_ideas(workspace)
         if data is None:
-            logger.warning("random_ideas.json 不存在，使用空列表")
+            logger.warning("random_ideas.json 不存在，使用空列表 (workspace=%s)", workspace)
             self._ideas = []
             return
         self._ideas = data
-        logger.info("已加载 %d 条随机脑洞预设", len(self._ideas))
+        logger.info("已加载 %d 条随机脑洞预设 (workspace=%s)", len(self._ideas), workspace)
 
-    def _save_to_disk(self) -> None:
+    def _save_to_disk(self, workspace: str) -> None:
         """将当前内存中的脑洞列表写回磁盘（带 metadata 包裹）。"""
         try:
-            self._driver.save_ideas(self._ideas)
+            self._driver.save_ideas(self._ideas, workspace)
         except OSError as exc:
             logger.error("写入 random_ideas.json 失败: %s", exc)
 
@@ -68,23 +76,26 @@ class RandomIdeasManager:
     # 公共查询接口
     # ------------------------------------------------------------------
 
-    def get_all(self) -> list[dict[str, Any]]:
+    def get_all(self, workspace: str = "") -> list[dict[str, Any]]:
         """返回全部脑洞列表（浅拷贝，防止外部篡改）。"""
+        self._ensure_workspace_loaded(workspace)
         return list(self._ideas)
 
-    def get_by_style(self, style: str) -> list[dict[str, Any]]:
+    def get_by_style(self, style: str, workspace: str = "") -> list[dict[str, Any]]:
         """按目标风格 / targetPresetId 筛选脑洞。"""
+        self._ensure_workspace_loaded(workspace)
         return [i for i in self._ideas if i.get("targetPresetId") == style]
 
-    def count_by_style(self, style: str) -> int:
+    def count_by_style(self, style: str, workspace: str = "") -> int:
         """统计某风格下的脑洞数量。"""
+        self._ensure_workspace_loaded(workspace)
         return sum(1 for i in self._ideas if i.get("targetPresetId") == style)
 
     # ------------------------------------------------------------------
     # 消耗 & 补货入口
     # ------------------------------------------------------------------
 
-    async def consume(self, idea_id: str, style: str) -> None:
+    async def consume(self, idea_id: str, style: str, workspace: str = "") -> None:
         """消耗一条脑洞（标记 + 触发后台异步补货）。
 
         此方法不阻塞调用方，补货在后台 Task 中执行。
@@ -93,14 +104,14 @@ class RandomIdeasManager:
         注意：此方法仅触发补货，不物理删除脑洞。
         物理删除由 delete_idea() 在完结/重置时执行。
         """
-        logger.info("脑洞被消耗: id=%s, style=%s", idea_id, style)
-        asyncio.create_task(self._replenish_if_needed(style))
+        logger.info("脑洞被消耗: id=%s, style=%s, workspace=%s", idea_id, style, workspace)
+        asyncio.create_task(self._replenish_if_needed(style, workspace))
 
     # ------------------------------------------------------------------
     # 「阅后即焚」物理删除
     # ------------------------------------------------------------------
 
-    async def delete_idea(self, idea_id: str) -> bool:
+    async def delete_idea(self, idea_id: str, workspace: str = "") -> bool:
         """物理删除一条脑洞（阅后即焚）。
 
         在小说正式完结或重置时调用，将最初被消耗的老脑洞
@@ -109,15 +120,17 @@ class RandomIdeasManager:
         Returns:
             True 表示成功删除，False 表示未找到该 id。
         """
+        self._ensure_workspace_loaded(workspace)
         async with self._lock:
             before = len(self._ideas)
             self._ideas = [i for i in self._ideas if i.get("id") != idea_id]
             if len(self._ideas) < before:
-                self._save_to_disk()
+                self._save_to_disk(workspace)
                 logger.info(
-                    "✅ 脑洞已物理删除（阅后即焚）: id=%s, 剩余 %d 条",
+                    "脑洞已物理删除（阅后即焚）: id=%s, 剩余 %d 条, workspace=%s",
                     idea_id,
                     len(self._ideas),
+                    workspace,
                 )
                 return True
             logger.warning("脑洞删除失败: id=%s 不存在", idea_id)
@@ -127,10 +140,10 @@ class RandomIdeasManager:
     # AI 补货
     # ------------------------------------------------------------------
 
-    async def _replenish_if_needed(self, style: str) -> None:
+    async def _replenish_if_needed(self, style: str, workspace: str = "") -> None:
         """检查该风格是否需要补货，如需则异步调用 LLM 生成新脑洞。"""
         async with self._lock:
-            count = self.count_by_style(style)
+            count = self.count_by_style(style, workspace)
             if count > REPLENISH_THRESHOLD:
                 logger.info(
                     "风格 [%s] 剩余 %d 条，无需补货（阈值 %d）",
@@ -149,7 +162,7 @@ class RandomIdeasManager:
 
             if new_idea:
                 self._ideas.append(new_idea)
-                self._save_to_disk()
+                self._save_to_disk(workspace)
                 logger.info("补货成功: 风格 [%s] 新增 1 条脑洞", style)
 
     async def _call_llm_replenish(self, style: str) -> dict[str, Any] | None:

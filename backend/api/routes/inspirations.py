@@ -1,9 +1,13 @@
-"""脑洞灵感库路由 — /api/inspirations/*"""
+"""脑洞灵感库路由 — /api/inspirations/*
+
+所有接口均需携带 X-Test-Passkey 请求头进行数据隔离。
+"""
 
 import logging
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
+from api.deps import get_workspace
 from data.random_ideas_manager import get_random_ideas_manager
 
 logger = logging.getLogger(__name__)
@@ -12,17 +16,17 @@ router = APIRouter(prefix="/api/inspirations", tags=["inspirations"])
 
 
 @router.get("/ideas")
-async def list_ideas():
+async def list_ideas(workspace: str = Depends(get_workspace)):
     """返回当前动态脑洞库中的全部预设列表。
 
     前端首次加载 / 刷新页面时调用此接口获取最新脑洞列表。
     """
     manager = get_random_ideas_manager()
-    return {"ideas": manager.get_all()}
+    return {"ideas": manager.get_all(workspace)}
 
 
 @router.post("/consume")
-async def consume_idea(body: dict):
+async def consume_idea(body: dict, workspace: str = Depends(get_workspace)):
     """消耗一条脑洞创意，触发后台异步 AI 补货。
 
     请求体：
@@ -41,7 +45,7 @@ async def consume_idea(body: dict):
 
     manager = get_random_ideas_manager()
     # 异步补货，不阻塞主线程
-    await manager.consume(idea_id, style)
+    await manager.consume(idea_id, style, workspace)
 
     return {
         "ok": True,
@@ -51,7 +55,7 @@ async def consume_idea(body: dict):
 
 
 @router.post("/ideas/delete")
-async def delete_idea(body: dict):
+async def delete_idea(body: dict, workspace: str = Depends(get_workspace)):
     """阅后即焚：物理删除一条已被消耗的脑洞创意。
 
     在前端完结小说或重置创作时调用，将最初被消耗的老脑洞
@@ -70,7 +74,7 @@ async def delete_idea(body: dict):
         return {"ok": False, "message": "缺少必要参数 id"}
 
     manager = get_random_ideas_manager()
-    deleted = await manager.delete_idea(idea_id)
+    deleted = await manager.delete_idea(idea_id, workspace)
 
     return {
         "ok": deleted,
