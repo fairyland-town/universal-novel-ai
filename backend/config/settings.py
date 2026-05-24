@@ -1,0 +1,45 @@
+"""全局配置管理 — 所有环境变量在此集中读取，其余模块通过此模块获取配置。"""
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """应用全局配置，从环境变量 / .env 文件加载。"""
+
+    # ── LLM ──────────────────────────────────────────────────────────
+    LLM_API_KEY: str = ""
+    """LLM 服务 API 密钥。"""
+
+    LLM_BASE_URL: str = "https://api.openai.com/v1"
+    """兼容 OpenAI 格式的 API 端点地址（可切换至 DeepSeek / 国内镜像等）。"""
+
+    LLM_MODEL_NAME: str = "gpt-4o-mini"
+    """使用的模型名称。"""
+
+    LLM_MOCK: bool = True
+    """是否启用 Mock 模式（True=不真实调用API，返回占位文本）。"""
+
+    LLM_TIMEOUT: int = 60
+    """请求超时时间（秒）。"""
+
+    # ── 存储 ──────────────────────────────────────────────────────────
+    STORAGE_MODE: str = "local"
+    """存储模式: local（纯单机）/ cloud_sync（云端双端同步）。"""
+
+    CLOUD_API_URL: str = ""
+    """云端 API 地址，仅 cloud_sync 模式需配置。"""
+
+    SYNC_SECRET_KEY: str = ""
+    """同步加密密钥，仅 cloud_sync 模式需配置，用于校验请求来源。"""
+
+    DEVICE_ID: str = "local_dev"
+    """设备标识 ID，可通过环境变量 / .env 配置。用于 metadata 标记。"""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+
+settings = Settings()

@@ -1,0 +1,129 @@
+/* ──────────────────────────────────────────────
+   TypeScript 接口 — 对应后端 shared/schemas.py
+   ────────────────────────────────────────────── */
+
+export interface WorldSetting {
+  id: string
+  name: string
+  novel_title: string
+  power_system: string[]
+  core_rules: string
+  historical_background: string
+  geography: string[]
+  technological_level: string | null
+  cultural_features: string[]
+  world_tone: string | null
+  version: number
+  created_at: string
+  updated_at: string
+}
+
+export interface Character {
+  id: string
+  world_id: string
+  name: string
+  age: number | null
+  gender: string | null
+  personality: string[]
+  occupation: string | null
+  abilities: string[]
+  background_story: string
+  appearance: string | null
+  motivation: string | null
+  faction: string | null
+  status: string
+  version: number
+  created_at: string
+  updated_at: string
+}
+
+export interface Act {
+  title: string
+  summary: string
+  order: number
+  planned_chapters: number | null
+}
+
+export interface PlotOutline {
+  id: string
+  world_id: string
+  main_characters: string[]
+  core_conflict: string
+  acts: Act[]
+  theme: string | null
+  narrative_perspective: string | null
+  version: number
+  created_at: string
+  updated_at: string
+}
+
+/* ── 时间线与记忆系统 ──────────────── */
+
+export interface TimelineEntry {
+  chapter_number: number
+  summary: string
+  state_changes: string
+}
+
+/* ── 章内细纲（路线 B） ────────────── */
+
+export interface ChapterOutlineItem {
+  order: number
+  title: string
+  description: string
+}
+
+export interface ChapterOutline {
+  chapter_number: number
+  title: string
+  items: ChapterOutlineItem[]
+}
+
+/* ── 章节 ──────────────────────────── */
+
+export interface Chapter {
+  id: string
+  plot_id: string
+  act_order: number | null
+  chapter_number: number
+  title: string
+  content: string
+  word_count: number
+  summary: string | null
+  status: string
+  version: number
+  created_at: string
+  updated_at: string
+}
+
+/* ── 生成配置 ──────────────────────── */
+
+export interface GenerationConfig {
+  target_total_chapters: number | null
+  words_per_chapter: number
+
+  /* ── 导演模式 ──────────── */
+  male_lead_name: string | null
+  female_lead_name: string | null
+  temp_injection: string | null
+}
+
+/* ── 风格分析 ─────────────────────── */
+
+export interface StyleAnalysis {
+  writing_style: string
+  pacing: string
+  characteristics: string
+}
+
+export interface StyleProfile {
+  genre: string
+  raw_text: string
+  analysis: StyleAnalysis
+  style_prompt: string
+  custom_style_input: string
+  reference_text: string
+  version: number
+  created_at: string
+  updated_at: string
+}

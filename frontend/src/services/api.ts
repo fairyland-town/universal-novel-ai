@@ -1,0 +1,491 @@
+/* ──────────────────────────────────────────────
+   API 客户端 — 封装后端生成接口
+   ────────────────────────────────────────────── */
+
+import type {
+  Chapter,
+  ChapterOutline,
+  Character,
+  PlotOutline,
+  StyleProfile,
+  TimelineEntry,
+  WorldSetting,
+} from '../types'
+
+const API_BASE = ''
+const BASE = `${API_BASE}/api/generate`
+
+/**
+ * 深度清洗所有字符串字段中的 ```json / ``` 标记——
+ * 后端 _parse_json 降级时可能把包含代码块标记的原始 LLM 文本塞入字符串字段。
+ */
+function deepCleanJsonMarkers<T>(data: T): T {
+  if (typeof data === 'string') {
+    return data
+      .replace(/```json\s*/g, '')
+      .replace(/```\s*/g, '')
+      .trim() as unknown as T
+  }
+  if (Array.isArray(data)) {
+    return data.map(deepCleanJsonMarkers) as unknown as T
+  }
+  if (data !== null && typeof data === 'object') {
+    const cleaned: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(data as Record<string, unknown>)) {
+      cleaned[k] = deepCleanJsonMarkers(v)
+    }
+    return cleaned as T
+  }
+  return data
+}
+
+async function post<T>(url: string, body: unknown): Promise<T> {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (!res.ok) {
+    const detail = (await res.json().catch(() => null))?.detail ?? res.statusText
+    throw new Error(detail)
+  }
+  const raw: T = await res.json()
+  return deepCleanJsonMarkers(raw)
+}
+
+
+/* ── 世界观 ─────────────────────────────────── */
+
+export function generateWorld(prompt: string, styleHint = '', styleProfile?: StyleProfile) {
+  return post<WorldSetting>(`${BASE}/world`, {
+    prompt,
+    style_hint: styleHint,
+    style_profile: styleProfile ?? null,
+  })
+}
+
+/* ── 角色 ───────────────────────────────────── */
+
+export function generateCharacter(worldSetting: WorldSetting, characterHint: string, styleProfile?: StyleProfile) {
+  return post<Character>(`${BASE}/character`, {
+    world_setting: worldSetting,
+    character_hint: characterHint,
+    style_profile: styleProfile ?? null,
+  })
+}
+
+/* ── 批量主角生成 ──────────────────────────── */
+
+export function generateBatchCharacters(
+  worldSetting: WorldSetting,
+  names: string[],
+  styleProfile?: StyleProfile,
+) {
+  return post<Character[]>(`${BASE}/characters/batch`, {
+    world_setting: worldSetting,
+    names,
+    style_profile: styleProfile ?? null,
+  })
+}
+
+/* ── 配角生成 ──────────────────────────────── */
+
+export function generateExtraCharacter(
+  worldSetting: WorldSetting,
+  characterHint: string,
+  styleProfile?: StyleProfile,
+) {
+  return post<Character>(`${BASE}/character/extra`, {
+    world_setting: worldSetting,
+    character_hint: characterHint,
+    style_profile: styleProfile ?? null,
+  })
+}
+
+/* ── 剧情大纲 ───────────────────────────────── */
+
+
+export function generatePlot(
+  worldSetting: WorldSetting,
+  characters: Character[],
+  plotHint: string,
+  styleProfile?: StyleProfile,
+) {
+  return post<PlotOutline>(`${BASE}/plot`, {
+    world_setting: worldSetting,
+    characters,
+    plot_hint: plotHint,
+    style_profile: styleProfile ?? null,
+  })
+}
+
+/* ── 章内细纲生成（路线 B 第一步） ─────────── */
+
+export function generateChapterOutline(
+  worldSetting: WorldSetting,
+  characters: Character[],
+  plotOutline: PlotOutline,
+  previousSummary = '',
+  chapterNumber = 1,
+  styleProfile?: StyleProfile,
+  timeline: TimelineEntry[] = [],
+  targetTotalChapters: number | null = null,
+) {
+  return post<ChapterOutline>(`${BASE}/chapter_outline`, {
+    world_setting: worldSetting,
+    characters,
+    plot_outline: plotOutline,
+    previous_summary: previousSummary,
+    chapter_number: chapterNumber,
+    style_profile: styleProfile ?? null,
+    timeline,
+    target_total_chapters: targetTotalChapters,
+  })
+}
+
+/* ── 基于细纲扩写正文（路线 B 第二步） ──── */
+
+export function generateChapterFromOutline(
+  worldSetting: WorldSetting,
+  characters: Character[],
+  plotOutline: PlotOutline,
+  previousSummary: string,
+  chapterNumber: number,
+  chapterOutline: ChapterOutline,
+  targetTotalChapters: number | null = null,
+  wordsPerChapter = 3000,
+  styleProfile?: StyleProfile,
+  timeline: TimelineEntry[] = [],
+  tempInjection?: string | null,
+) {
+  return post<Chapter>(`${BASE}/chapter_from_outline`, {
+    world_setting: worldSetting,
+    characters,
+    plot_outline: plotOutline,
+    previous_summary: previousSummary,
+    chapter_number: chapterNumber,
+    chapter_outline: chapterOutline,
+    target_total_chapters: targetTotalChapters,
+    words_per_chapter: wordsPerChapter,
+    style_profile: styleProfile ?? null,
+    timeline,
+    temp_injection: tempInjection ?? null,
+  })
+}
+
+/* ── 章节（非流式，原有） ─────────────────── */
+
+export function generateChapter(
+  worldSetting: WorldSetting,
+  characters: Character[],
+  plotOutline: PlotOutline,
+  previousSummary = '',
+  chapterNumber = 1,
+  styleProfile?: StyleProfile,
+  timeline: TimelineEntry[] = [],
+  targetTotalChapters: number | null = null,
+) {
+  return post<Chapter>(`${BASE}/chapter`, {
+    world_setting: worldSetting,
+    characters,
+    plot_outline: plotOutline,
+    previous_summary: previousSummary,
+    chapter_number: chapterNumber,
+    style_profile: styleProfile ?? null,
+    timeline,
+    target_total_chapters: targetTotalChapters,
+  })
+}
+
+/* ── 本书简介生成（在剧情大纲与书名之间） ──── */
+
+export interface BookDescriptionResponse {
+  description: string
+}
+
+/** 基于世界观、风格、角色和可选剧情大纲，AI 一键生成本书简介（150~300 字封底文案风格）。 */
+export function generateBookDescription(
+  worldSetting: WorldSetting,
+  styleProfile: StyleProfile | null,
+  characters: Character[],
+  plotOutline: PlotOutline | null,
+) {
+  return post<BookDescriptionResponse>(`${BASE}/book_description`, {
+    world_setting: worldSetting,
+    style_profile: styleProfile ?? null,
+    characters,
+    plot_outline: plotOutline,
+  })
+}
+
+/* ── 剧情脑洞推演（第四步：一键智能推演大纲） ──── */
+
+
+export interface StoryOutlineIdeaResponse {
+  idea: string
+}
+
+export function generateStoryOutlineIdea(
+  worldDescription: string,
+  characters: Character[],
+) {
+  return post<StoryOutlineIdeaResponse>(`${BASE}/story_outline_idea`, {
+    world_description: worldDescription,
+    characters,
+  })
+}
+
+/* ── 随机脑洞 (Few-Shot) ──────────────────── */
+
+export interface RandomIdeaResponse {
+  idea: string
+}
+
+export function generateRandomIdea(examples: string[]) {
+  return post<RandomIdeaResponse>(`${BASE}/random_idea`, { examples })
+}
+
+/* ── 「爆款风格」AI 脑洞生成（完整结构化）── */
+
+export interface RandomIdeaFullResponse {
+  idea: {
+    id: string
+    name: string
+    emoji: string
+    description: string
+    targetPresetId: string
+    world_description: string
+  }
+}
+
+/** 基于三大爆款预设，AI 随机选择一个风格生成完整的结构化脑洞（含 name/emoji/description/targetPresetId/world_description）。 */
+export function generateRandomIdeaFull(presetContext: string) {
+  return post<RandomIdeaFullResponse>(`${BASE}/random_idea_full`, {
+    preset_context: presetContext,
+  })
+}
+
+/* ── 脑洞灵感库（RANDOM_IDEAS）消耗与补货 ── */
+
+const INSPIRATIONS_BASE = `${API_BASE}/api/inspirations`
+
+export interface IdeaItemData {
+  id: string
+  name: string
+  emoji: string
+  description: string
+  targetPresetId: string
+  world_description: string
+}
+
+/** 获取后端动态管理的脑洞灵感库完整列表 */
+export function fetchIdeas() {
+  return fetch(INSPIRATIONS_BASE + '/ideas').then(r => {
+    if (!r.ok) throw new Error('获取脑洞列表失败')
+    return r.json() as Promise<{ ideas: IdeaItemData[] }>
+  })
+}
+
+/** 消耗一条脑洞，触发后台异步 AI 补货 */
+export function consumeIdea(id: string, style: string) {
+  return post<{ ok: boolean; message: string }>(INSPIRATIONS_BASE + '/consume', { id, style })
+}
+
+
+/* ── 时间线记忆提取 ──────────────────────── */
+
+export function generateTimelineUpdate(
+  chapterContent: string,
+  chapterNumber: number,
+  worldSetting: WorldSetting,
+  characters: Character[],
+) {
+  return post<TimelineEntry>(`${BASE}/timeline_update`, {
+    chapter_content: chapterContent,
+    chapter_number: chapterNumber,
+    world_setting: worldSetting,
+    characters,
+  })
+}
+
+/* ── 后端物理存档（企业级双保险） ─────────── */
+const ARCHIVE_BASE = `${API_BASE}/api/archive`
+
+/**
+ * 枚举当前 Store 状态，推送到后端写入 current_draft.json。
+ */
+export function saveDraftToBackend(state: {
+  step: number
+  style: unknown
+  world: unknown
+  world_description: string
+  characters: unknown[]
+  plot: unknown
+  plot_idea: string
+  chapter: unknown
+  chapters: unknown[]
+  timeline: unknown[]
+  novel_title: string
+  maxUnlockedStep: number
+  chapterOutline: unknown
+  generationConfig: unknown
+  male_lead_name: string | null
+  female_lead_name: string | null
+  temp_injection: string | null
+  world_style_hint: string
+  character_extra_hint: string
+  plot_hint: string
+  chapter_prev_summary: string
+  sourceInspirationId: string
+}) {
+  return post<{ ok: boolean }>(`${ARCHIVE_BASE}/save`, {
+    step: state.step,
+    style: state.style ?? null,
+    world: state.world ?? null,
+    world_description: state.world_description,
+    characters: state.characters,
+    plot: state.plot ?? null,
+    plot_idea: state.plot_idea,
+    chapter: state.chapter ?? null,
+    chapters: state.chapters,
+    timeline: state.timeline,
+    novel_title: state.novel_title,
+    max_unlocked_step: state.maxUnlockedStep,
+    chapter_outline: state.chapterOutline ?? null,
+    generation_config: state.generationConfig ?? null,
+    male_lead_name: state.male_lead_name,
+    female_lead_name: state.female_lead_name,
+    temp_injection: state.temp_injection,
+    world_style_hint: state.world_style_hint,
+    character_extra_hint: state.character_extra_hint,
+    plot_hint: state.plot_hint,
+    chapter_prev_summary: state.chapter_prev_summary,
+    source_inspiration_id: state.sourceInspirationId,
+  })
+}
+
+/** 从后端物理草稿箱加载整本书的快照。 */
+export function loadDraftFromBackend() {
+  return fetch(`${ARCHIVE_BASE}/load`).then((r) => {
+    if (!r.ok) throw new Error('加载草稿失败')
+    return r.json() as Promise<{ draft: Record<string, unknown> | null }>
+  })
+}
+
+/** 小说正式完结，删除后端物理草稿 + 阅后即焚。
+ *
+ * @param sourceInspirationId 开书时消耗的脑洞灵感 ID，传入后后端会物理删除该脑洞
+ */
+export function finalizeDraftBackend(sourceInspirationId?: string) {
+  return post<{ ok: boolean }>(`${ARCHIVE_BASE}/finalize`, {
+    source_inspiration_id: sourceInspirationId ?? '',
+  })
+}
+
+/* ── 书名重新生成 ───────────────────────── */
+
+export function generateNovelTitle(
+  worldSetting: WorldSetting,
+  styleProfile: StyleProfile | null,
+  characters: Character[],
+  plotOutline: PlotOutline | null,
+) {
+  return post<{ title: string }>(`${BASE}/novel_title`, {
+    world_setting: worldSetting,
+    style_profile: styleProfile ?? null,
+    characters,
+    plot_outline: plotOutline ?? null,
+  })
+}
+
+/* ── 风格分析 ───────────────────────────── */
+
+export function analyzeStyle(genre: string, rawText: string) {
+  return post<StyleProfile>(`${BASE}/analyze/style`, {
+    genre,
+    raw_text: rawText,
+  })
+}
+
+/* ── 章节流式生成（SSE / 打字机效果） ────── */
+
+export interface StreamCallbacks {
+  onChunk: (text: string) => void
+  onDone: (title: string, wordCount: number) => void
+  onError: (message: string) => void
+}
+
+export async function fetchChapterStream(
+  worldSetting: WorldSetting,
+  characters: Character[],
+  plotOutline: PlotOutline,
+  previousSummary: string,
+  chapterNumber: number,
+  callbacks: StreamCallbacks,
+  styleProfile?: StyleProfile,
+  timeline: TimelineEntry[] = [],
+  targetTotalChapters: number | null = null,
+): Promise<void> {
+  const { onChunk, onDone, onError } = callbacks
+
+  const res = await fetch(`${BASE}/chapter/stream`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      world_setting: worldSetting,
+      characters,
+      plot_outline: plotOutline,
+      previous_summary: previousSummary,
+      chapter_number: chapterNumber,
+      style_profile: styleProfile ?? null,
+      timeline,
+      target_total_chapters: targetTotalChapters,
+    }),
+  })
+
+  if (!res.ok) {
+    const detail = (await res.json().catch(() => null))?.detail ?? res.statusText
+    onError(detail)
+    return
+  }
+
+  const reader = res.body!.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+
+      buffer += decoder.decode(value, { stream: true })
+      const lines = buffer.split('\n')
+      // 保留最后不完整的一行到下次解析
+      buffer = lines.pop() ?? ''
+
+      for (const line of lines) {
+        const trimmed = line.trim()
+        if (!trimmed || !trimmed.startsWith('data: ')) continue
+
+        try {
+          const data = JSON.parse(trimmed.slice(6))
+          switch (data.type) {
+            case 'chunk':
+              onChunk(data.content)
+              break
+            case 'done':
+              onDone(data.title, data.word_count)
+              break
+            case 'error':
+              onError(data.message)
+              break
+          }
+        } catch {
+          // 跳过解析失败的 SSE 行
+        }
+      }
+    }
+  } finally {
+    reader.releaseLock()
+  }
+}

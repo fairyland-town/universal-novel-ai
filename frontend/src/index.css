@@ -1,0 +1,19 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ── ⌛ 沙漏/漏斗复合动画（容器层） ── */
+.hourglass-animation {
+  display: inline-block;
+  animation: hourglassSpin 3s ease-in-out infinite;
+}
+
+@keyframes hourglassSpin {
+  0%   { transform: rotate(0deg) scale(1); }
+  25%  { transform: rotate(180deg) scale(1.05); }
+  50%  { transform: rotate(180deg) scale(0.95); }
+  75%  { transform: rotate(360deg) scale(1.05); }
+  100% { transform: rotate(360deg) scale(1); }
+}
+
+

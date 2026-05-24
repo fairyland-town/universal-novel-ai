@@ -1,0 +1,39 @@
+[Unit]
+Description=Universal Novel AI — Cloud Sync Server
+Documentation=https://github.com/fairyland-town/ai-novel-system-2.0
+After=network.target network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+Group=root
+
+# ── 工作目录（部署脚本会自动替换为实际路径） ──────────────
+WorkingDirectory=/opt/universal_novel_ai
+
+# ── 启动命令 ────────────────────────────────────────────────
+ExecStart=/usr/bin/python3 /opt/universal_novel_ai/backend/sync_server.py
+
+# ── 环境变量文件 ────────────────────────────────────────────
+EnvironmentFile=/opt/universal_novel_ai/.env
+
+# ── 崩溃后自动重启 ──────────────────────────────────────────
+Restart=always
+RestartSec=5
+
+# ── 日志与输出 ──────────────────────────────────────────────
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=sync-server
+
+# ── 安全与资源限制 ──────────────────────────────────────────
+NoNewPrivileges=true
+LimitNOFILE=65536
+LimitNPROC=4096
+
+# ── 优雅关机等待时间 ────────────────────────────────────────
+TimeoutStopSec=10
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,273 @@
+/* ──────────────────────────────────────────────
+   时间线记忆面板 — Timeline & Memory Console
+   毛玻璃 + 水平滑动卡片流 + 可展开编辑
+   ────────────────────────────────────────────── */
+
+import { useEffect, useRef, useState } from 'react'
+import { useGenerationStore } from '../../stores/generationStore'
+import type { TimelineEntry } from '../../types'
+
+interface TimelinePanelProps {
+  locked?: boolean
+}
+
+export default function TimelinePanel({ locked = false }: TimelinePanelProps) {
+  const { timeline, deduplicateTimeline } = useGenerationStore()
+
+  /* ── 挂载时立即清洗已有的重复章节 ── */
+  useEffect(() => {
+    deduplicateTimeline()
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const [collapsed, setCollapsed] = useState(false)
+  const scrollRef = useRef<HTMLDivElement>(null)
+
+  return (
+    <div
+      className={`
+        relative transition-all duration-300 ease-in-out
+        ${collapsed ? 'w-14' : 'w-80'}
+      `}
+    >
+      {/* 折叠/展开触发器 */}
+      <button
+        onClick={() => setCollapsed((v) => !v)}
+        className="
+          absolute -left-3 top-6 z-10
+          w-6 h-6 rounded-full
+          bg-white/80 backdrop-blur border border-gray-200
+          flex items-center justify-center
+          text-xs text-gray-500 hover:text-gray-800
+          shadow-sm hover:shadow-md
+          transition-all
+        "
+        title={collapsed ? '展开时间线' : '折叠时间线'}
+      >
+        {collapsed ? '▶' : '◀'}
+      </button>
+
+      {/* 面板主体 */}
+      <div
+        className={`
+          h-full rounded-2xl
+          bg-white/40 backdrop-blur-xl
+          border border-white/50 shadow-lg
+          transition-all duration-300
+          ${collapsed ? 'opacity-0 pointer-events-none p-0 overflow-hidden' : 'opacity-100 p-4'}
+        `}
+      >
+        {!collapsed && (
+          <>
+            {/* 标题 */}
+            <div className="flex items-center gap-2 mb-4">
+              <span className="text-lg">🧠</span>
+              <div>
+                <h3 className="font-semibold text-sm text-gray-800">剧情时间线</h3>
+                <p className="text-[10px] text-gray-500 leading-tight">全局记忆库 · {timeline.length} 条记录</p>
+              </div>
+            </div>
+
+            {timeline.length === 0 ? (
+              <div className="text-center py-10 text-gray-400 text-xs">
+                <p className="text-2xl mb-2">📭</p>
+                <p>暂无记忆</p>
+                <p className="mt-1">生成章节并保存后，</p>
+                <p>AI 会为你自动提取记忆</p>
+              </div>
+            ) : (
+              /* ── 水平滑动时间轴 ── */
+              <div
+                ref={scrollRef}
+                className="flex gap-3 overflow-x-auto pb-2 snap-x snap-mandatory scrollbar-thin"
+              >
+                {timeline.map((entry, idx) => (
+                  <TimelineCard
+                    key={`${entry.chapter_number}-${idx}`}
+                    entry={entry}
+                    index={idx}
+                    locked={locked}
+                  />
+                ))}
+              </div>
+            )}
+
+            {/* 底部说明 */}
+            {timeline.length > 0 && (
+              <p className="mt-4 text-[10px] text-gray-500 text-center leading-relaxed">
+                左右滑动浏览 · 点击卡片可展开查看完整记忆
+              </p>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/* ── 水平滑动记忆卡片（只露一部分 + 可展开编辑） ──────── */
+
+function TimelineCard({ entry, index, locked }: { entry: TimelineEntry; index: number; locked?: boolean }) {
+  const { updateTimelineEntry } = useGenerationStore()
+  const [expanded, setExpanded] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const [summary, setSummary] = useState(entry.summary)
+  const [stateChanges, setStateChanges] = useState(entry.state_changes)
+
+  // 同步外部 entry 变更
+  const [synced, setSynced] = useState(false)
+  if (!synced && (entry.summary !== summary || entry.state_changes !== stateChanges)) {
+    setSummary(entry.summary)
+    setStateChanges(entry.state_changes)
+    setSynced(true)
+  }
+
+  const handleSave = () => {
+    updateTimelineEntry(index, { summary, state_changes: stateChanges })
+    setEditing(false)
+  }
+
+  const handleCardClick = () => {
+    if (locked) return
+    if (expanded) {
+      // 已展开 → 收起
+      setExpanded(false)
+      setEditing(false)
+    } else {
+      // 未展开 → 展开
+      setExpanded(true)
+    }
+  }
+
+  // 预览文本（只露一部分）
+  const summaryPreview = summary.length > 25 ? summary.slice(0, 25) + '…' : summary
+  const statePreview = stateChanges && stateChanges.length > 18 ? stateChanges.slice(0, 18) + '…' : stateChanges
+
+  return (
+    <div className="snap-start shrink-0">
+      {/* 卡片 */}
+      <div
+        className={`
+          bg-white/60 backdrop-blur-sm
+          rounded-xl shadow-sm
+          border border-white/70
+          transition-all duration-200
+          ${locked ? 'cursor-default opacity-80' : 'cursor-pointer hover:shadow-md hover:bg-white/80'}
+          ${expanded ? 'w-64' : 'w-44'}
+        `}
+        onClick={handleCardClick}
+      >
+        {/* ── 卡片头部（预览区域，始终可见） ── */}
+        <div className="p-3">
+          {/* 章节号 + 序号 */}
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-[10px] font-bold text-indigo-500 bg-indigo-50 px-2 py-0.5 rounded-full">
+              第 {entry.chapter_number} 章
+            </span>
+            <span className="text-[9px] text-gray-500">
+              #{index + 1}
+            </span>
+          </div>
+
+          {/* 剧情摘要（只露一部分） */}
+          <div className="mb-1">
+            <span className="text-[10px] font-medium text-gray-500 block mb-0.5">📝 摘要</span>
+            <p className="text-xs text-gray-700 leading-relaxed line-clamp-2">
+              {summaryPreview || <span className="text-gray-400 italic">暂无</span>}
+            </p>
+          </div>
+
+          {/* 状态变更（只露一部分） */}
+          {stateChanges && (
+            <div>
+              <span className="text-[10px] font-medium text-amber-500 block mb-0.5">⚡ 状态</span>
+              <p className="text-xs text-amber-600/80 leading-relaxed truncate">
+                {statePreview}
+              </p>
+            </div>
+          )}
+
+          {/* 展开/折叠指示 */}
+          <p className="text-[9px] text-gray-500 mt-1.5">
+            {expanded ? '▲ 收起' : '▼ 点击展开全文'}
+          </p>
+        </div>
+
+        {/* ── 展开后的完整内容 + 编辑功能 ── */}
+        {expanded && (
+          <div className="px-3 pb-3 border-t border-white/60 pt-2">
+            {/* 剧情摘要完整版 */}
+            <div className="mb-2">
+              <span className="text-[10px] font-medium text-gray-500 block mb-0.5">📝 剧情摘要</span>
+              {editing ? (
+                <textarea
+                  className="w-full text-xs border border-indigo-200 rounded-lg p-1.5 bg-white/80 focus:ring-2 focus:ring-indigo-300 focus:outline-none resize-none"
+                  rows={3}
+                  value={summary}
+                  onChange={(e) => setSummary(e.target.value)}
+                  onClick={(e) => e.stopPropagation()}
+                  autoFocus
+                />
+              ) : (
+                <p className="text-xs text-gray-700 leading-relaxed whitespace-pre-wrap">
+                  {summary || <span className="text-gray-400 italic">暂无摘要</span>}
+                </p>
+              )}
+            </div>
+
+            {/* 状态变更完整版 */}
+            {stateChanges && (
+              <div className="mb-2">
+                <span className="text-[10px] font-medium text-amber-500 block mb-0.5">⚡ 状态变更</span>
+                {editing ? (
+                  <textarea
+                    className="w-full text-xs border border-amber-200 rounded-lg p-1.5 bg-white/80 focus:ring-2 focus:ring-amber-300 focus:outline-none resize-none"
+                    rows={2}
+                    value={stateChanges}
+                    onChange={(e) => setStateChanges(e.target.value)}
+                    onClick={(e) => e.stopPropagation()}
+                  />
+                ) : (
+                  <p className="text-xs text-amber-600/80 leading-relaxed whitespace-pre-wrap">{stateChanges}</p>
+                )}
+              </div>
+            )}
+
+            {/* 编辑状态的操作按钮 */}
+            {editing && (
+              <div className="flex gap-2 mt-2" onClick={(e) => e.stopPropagation()}>
+                <button
+                  className="flex-1 text-xs bg-indigo-500 text-white rounded-lg py-1 hover:bg-indigo-600 transition-colors"
+                  onClick={handleSave}
+                >
+                  ✅ 保存
+                </button>
+                <button
+                  className="flex-1 text-xs bg-gray-200 text-gray-600 rounded-lg py-1 hover:bg-gray-300 transition-colors"
+                  onClick={() => {
+                    setSummary(entry.summary)
+                    setStateChanges(entry.state_changes)
+                    setEditing(false)
+                  }}
+                >
+                  取消
+                </button>
+              </div>
+            )}
+
+            {/* 编辑按钮（非编辑态） */}
+            {!editing && !locked && (
+              <div className="flex items-center justify-end gap-2 mt-2" onClick={(e) => e.stopPropagation()}>
+                <button
+                  className="text-[10px] bg-indigo-100 text-indigo-600 rounded-md px-2.5 py-1 hover:bg-indigo-200 transition-colors font-medium"
+                  onClick={() => setEditing(true)}
+                >
+                  ✏️ 编辑
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
