@@ -94,8 +94,22 @@ export default function Workbench() {
             })}
           </div>
 
-          {/* ── 右侧：重置按钮（独立 Div，ml-auto flex-shrink-0 pl-4 死死推到最右侧） ── */}
-          <div className="ml-auto flex-shrink-0 pl-4">
+          {/* ── 右侧：切换通行证 + 重置按钮 ── */}
+          <div className="ml-auto flex-shrink-0 pl-4 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                if (confirm('切换通行证将清除本地通行证并刷新页面，是否继续？')) {
+                  localStorage.removeItem('novel_test_passkey')
+                  window.location.reload()
+                }
+              }}
+              className="flex flex-col items-center gap-1 px-3 py-2 rounded-lg bg-indigo-500/10 text-indigo-500 hover:bg-indigo-500/20 hover:text-indigo-600 transition-all duration-200 shadow-sm border border-indigo-200/40 group"
+              title="切换通行证"
+            >
+              <span className="text-xl leading-none">🔑</span>
+              <span className="text-[10px] leading-tight font-semibold tracking-wide opacity-80">切换通行证</span>
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -104,9 +118,7 @@ export default function Workbench() {
               className="flex flex-col items-center gap-1 px-3 py-2 rounded-lg bg-red-500/10 text-red-500 hover:bg-red-500/20 hover:text-red-600 transition-all duration-200 shadow-sm border border-red-200/40 group"
               title="重置所有进度，回到初始状态"
             >
-              {/* 上方：优雅、稍微放大的旋转箭头图标 */}
               <span className="text-xl leading-none group-hover:rotate-180 transition-transform duration-500 inline-block">🔄</span>
-              {/* 下方：细小文字 */}
               <span className="text-[10px] leading-tight font-semibold tracking-wide opacity-80">重置当前创作</span>
             </button>
           </div>

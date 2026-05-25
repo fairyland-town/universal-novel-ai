@@ -21,23 +21,58 @@ const PASSKEY_STORAGE_KEY = 'novel_test_passkey'
 
 /**
  * 应用启动时调用：检查 localStorage 中是否已有通行证，
- * 没有则通过 prompt 弹窗获取，校验非空后存入 localStorage。
- * 用户点击取消或输入为空时，alert 提示并 reload 重新索取。
+ * 没有则弹出自定义 HTML 输入框（兼容手机浏览器）。
+ * 返回 Promise，用户输入正确后 resolve，应用才开始渲染。
  */
-export function initPasskey(): void {
-  let passkey = localStorage.getItem(PASSKEY_STORAGE_KEY)
-  if (passkey && passkey.trim()) return
+export function initPasskey(): Promise<void> {
+  const passkey = localStorage.getItem(PASSKEY_STORAGE_KEY)
+  if (passkey && passkey.trim()) return Promise.resolve()
 
-  while (true) {
-    passkey = prompt('欢迎参与内测！请输入您的通行证（站长请输 comet 恢复历史数据）：')
-    if (passkey !== null && passkey.trim()) {
-      localStorage.setItem(PASSKEY_STORAGE_KEY, passkey.trim())
-      return
+  return new Promise<void>((resolve) => {
+    // 注入自定义弹窗（兼容微信/QQ 内置浏览器）
+    const overlay = document.createElement('div')
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;padding:16px;'
+    overlay.innerHTML = `
+      <div style="background:#fff;border-radius:16px;padding:32px 24px;max-width:360px;width:100%;box-shadow:0 20px 60px rgba(0,0,0,0.3);text-align:center;">
+        <div style="font-size:40px;margin-bottom:12px;">🔑</div>
+        <h2 style="font-size:18px;font-weight:700;color:#1f2937;margin:0 0 8px;">欢迎参与内测</h2>
+        <p style="font-size:13px;color:#6b7280;margin:0 0 20px;">请输入您的通行证以继续</p>
+        <input id="passkey-input" type="text" placeholder="请输入通行证"
+          style="width:100%;box-sizing:border-box;padding:12px 16px;border:2px solid #e5e7eb;border-radius:10px;font-size:16px;outline:none;transition:border-color 0.2s;"
+        />
+        <button id="passkey-confirm"
+          style="width:100%;box-sizing:border-box;margin-top:12px;padding:12px;background:#4f46e5;color:#fff;border:none;border-radius:10px;font-size:15px;font-weight:600;cursor:pointer;"
+        >确认进入</button>
+        <p id="passkey-error" style="font-size:12px;color:#ef4444;margin:8px 0 0;display:none;">必须输入通行证才能使用</p>
+      </div>
+    `
+    document.body.appendChild(overlay)
+
+    const input = document.getElementById('passkey-input') as HTMLInputElement
+    const btn = document.getElementById('passkey-confirm')!
+    const err = document.getElementById('passkey-error')!
+
+    input.addEventListener('focus', () => { input.style.borderColor = '#818cf8' })
+    input.addEventListener('blur', () => { input.style.borderColor = '#e5e7eb' })
+
+    const doConfirm = () => {
+      const val = input.value.trim()
+      if (val) {
+        localStorage.setItem(PASSKEY_STORAGE_KEY, val)
+        overlay.remove()
+        resolve()
+      } else {
+        err.style.display = 'block'
+        input.style.borderColor = '#ef4444'
+        input.focus()
+      }
     }
-    alert('必须输入通行证')
-    window.location.reload()
-    return // reload 后不会再执行到这里，留 return 保底
-  }
+
+    btn.addEventListener('click', doConfirm)
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') doConfirm() })
+
+    setTimeout(() => input.focus(), 100)
+  })
 }
 
 /** 从 localStorage 读取已存的通行证（调用前确保 initPasskey 已执行）。 */

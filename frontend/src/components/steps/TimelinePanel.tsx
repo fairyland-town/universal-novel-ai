@@ -1,17 +1,22 @@
 /* ──────────────────────────────────────────────
    时间线记忆面板 — Timeline & Memory Console
    毛玻璃 + 水平滑动卡片流 + 可展开编辑
+
+   响应式策略：
+   - PC 端 (md+)：右侧可折叠侧边栏
+   - 移动端 (<md)：底部 FAB 浮动按钮 + 全屏 Modal
    ────────────────────────────────────────────── */
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useGenerationStore } from '../../stores/generationStore'
 import type { TimelineEntry } from '../../types'
 
 interface TimelinePanelProps {
   locked?: boolean
+  mobileInline?: boolean
 }
 
-export default function TimelinePanel({ locked = false }: TimelinePanelProps) {
+export default function TimelinePanel({ locked = false, mobileInline = false }: TimelinePanelProps) {
   const { timeline, deduplicateTimeline } = useGenerationStore()
 
   /* ── 挂载时立即清洗已有的重复章节 ── */
@@ -20,87 +25,195 @@ export default function TimelinePanel({ locked = false }: TimelinePanelProps) {
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const [collapsed, setCollapsed] = useState(false)
-  const scrollRef = useRef<HTMLDivElement>(null)
+  const [mobileOpen, setMobileOpen] = useState(false)
+
+  /* ── 移动端内联模式：直接渲染内容（无 FAB / Modal） ── */
+  if (mobileInline) {
+    return (
+      <>
+        <div className="flex items-center gap-2 mb-4">
+          <span className="text-lg">🧠</span>
+          <div>
+            <h3 className="font-semibold text-sm text-gray-800">剧情时间线</h3>
+            <p className="text-[10px] text-gray-500">全局记忆库 · {timeline.length} 条记录</p>
+          </div>
+        </div>
+        {timeline.length === 0 ? (
+          <div className="text-center py-10 text-gray-400 text-xs">
+            <p className="text-2xl mb-2">📭</p>
+            <p>暂无记忆</p>
+            <p className="mt-1">生成章节并保存后，AI 会为你自动提取记忆</p>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3">
+            {timeline.map((entry, idx) => (
+              <TimelineCard key={`${entry.chapter_number}-${idx}`} entry={entry} index={idx} locked={locked} />
+            ))}
+          </div>
+        )}
+      </>
+    )
+  }
 
   return (
-    <div
-      className={`
-        relative transition-all duration-300 ease-in-out
-        ${collapsed ? 'w-14' : 'w-80'}
-      `}
-    >
-      {/* 折叠/展开触发器 */}
+    <>
+      {/* ═══ 移动端：FAB 浮动按钮 ═══ */}
       <button
-        onClick={() => setCollapsed((v) => !v)}
+        onClick={() => setMobileOpen(true)}
         className="
-          absolute -left-3 top-6 z-10
-          w-6 h-6 rounded-full
-          bg-white/80 backdrop-blur border border-gray-200
+          md:hidden fixed bottom-6 right-6 z-40
+          w-14 h-14 rounded-full
+          bg-indigo-600 text-white shadow-lg
           flex items-center justify-center
-          text-xs text-gray-500 hover:text-gray-800
-          shadow-sm hover:shadow-md
+          text-lg
+          hover:bg-indigo-700 active:scale-95
           transition-all
         "
-        title={collapsed ? '展开时间线' : '折叠时间线'}
+        title="打开时间线"
       >
-        {collapsed ? '▶' : '◀'}
+        🧠
+        {timeline.length > 0 && (
+          <span className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center">
+            {timeline.length}
+          </span>
+        )}
       </button>
 
-      {/* 面板主体 */}
-      <div
-        className={`
-          h-full rounded-2xl
-          bg-white/40 backdrop-blur-xl
-          border border-white/50 shadow-lg
-          transition-all duration-300
-          ${collapsed ? 'opacity-0 pointer-events-none p-0 overflow-hidden' : 'opacity-100 p-4'}
-        `}
-      >
-        {!collapsed && (
-          <>
-            {/* 标题 */}
-            <div className="flex items-center gap-2 mb-4">
-              <span className="text-lg">🧠</span>
-              <div>
-                <h3 className="font-semibold text-sm text-gray-800">剧情时间线</h3>
-                <p className="text-[10px] text-gray-500 leading-tight">全局记忆库 · {timeline.length} 条记录</p>
-              </div>
+      {/* ═══ 移动端：全屏 Modal ═══ */}
+      {mobileOpen && (
+        <div className="md:hidden fixed inset-0 z-50 flex flex-col">
+          {/* 遮罩 */}
+          <div
+            className="absolute inset-0 bg-black/40 backdrop-blur-sm"
+            onClick={() => setMobileOpen(false)}
+          />
+          {/* 内容面板 */}
+          <div className="relative mt-auto bg-white rounded-t-2xl max-h-[85vh] flex flex-col shadow-2xl">
+            {/* 拖拽条 */}
+            <div className="flex justify-center py-3">
+              <div className="w-10 h-1 rounded-full bg-gray-300" />
             </div>
 
-            {timeline.length === 0 ? (
-              <div className="text-center py-10 text-gray-400 text-xs">
-                <p className="text-2xl mb-2">📭</p>
-                <p>暂无记忆</p>
-                <p className="mt-1">生成章节并保存后，</p>
-                <p>AI 会为你自动提取记忆</p>
+            {/* 标题栏 */}
+            <div className="flex items-center justify-between px-5 pb-3 border-b border-gray-100">
+              <div className="flex items-center gap-2">
+                <span className="text-lg">🧠</span>
+                <div>
+                  <h3 className="font-semibold text-sm text-gray-800">剧情时间线</h3>
+                  <p className="text-[10px] text-gray-500">全局记忆库 · {timeline.length} 条记录</p>
+                </div>
               </div>
-            ) : (
-              /* ── 水平滑动时间轴 ── */
-              <div
-                ref={scrollRef}
-                className="flex gap-3 overflow-x-auto pb-2 snap-x snap-mandatory scrollbar-thin"
+              <button
+                onClick={() => setMobileOpen(false)}
+                className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center text-gray-500 hover:bg-gray-200"
               >
-                {timeline.map((entry, idx) => (
-                  <TimelineCard
-                    key={`${entry.chapter_number}-${idx}`}
-                    entry={entry}
-                    index={idx}
-                    locked={locked}
-                  />
-                ))}
-              </div>
-            )}
+                ✕
+              </button>
+            </div>
 
-            {/* 底部说明 */}
-            {timeline.length > 0 && (
-              <p className="mt-4 text-[10px] text-gray-500 text-center leading-relaxed">
-                左右滑动浏览 · 点击卡片可展开查看完整记忆
-              </p>
-            )}
-          </>
-        )}
+            {/* 可滚动内容区 */}
+            <div className="flex-1 overflow-y-auto p-5">
+              {timeline.length === 0 ? (
+                <div className="text-center py-16 text-gray-400 text-xs">
+                  <p className="text-3xl mb-3">📭</p>
+                  <p>暂无记忆</p>
+                  <p className="mt-1">生成章节并保存后，AI 会为你自动提取记忆</p>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-3">
+                  {timeline.map((entry, idx) => (
+                    <TimelineCard
+                      key={`${entry.chapter_number}-${idx}`}
+                      entry={entry}
+                      index={idx}
+                      locked={locked}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ═══ PC 端：原有可折叠侧边栏 ═══ */}
+      <div
+        className={`
+          hidden md:block
+          relative transition-all duration-300 ease-in-out
+          ${collapsed ? 'w-14' : 'w-80'}
+        `}
+      >
+        {/* 折叠/展开触发器 */}
+        <button
+          onClick={() => setCollapsed((v) => !v)}
+          className="
+            absolute -left-3 top-6 z-10
+            w-6 h-6 rounded-full
+            bg-white/80 backdrop-blur border border-gray-200
+            flex items-center justify-center
+            text-xs text-gray-500 hover:text-gray-800
+            shadow-sm hover:shadow-md
+            transition-all
+          "
+          title={collapsed ? '展开时间线' : '折叠时间线'}
+        >
+          {collapsed ? '▶' : '◀'}
+        </button>
+
+        {/* 面板主体 */}
+        <div
+          className={`
+            h-full rounded-2xl
+            bg-white/40 backdrop-blur-xl
+            border border-white/50 shadow-lg
+            transition-all duration-300
+            ${collapsed ? 'opacity-0 pointer-events-none p-0 overflow-hidden' : 'opacity-100 p-4'}
+          `}
+        >
+          {!collapsed && (
+            <>
+              {/* 标题 */}
+              <div className="flex items-center gap-2 mb-4">
+                <span className="text-lg">🧠</span>
+                <div>
+                  <h3 className="font-semibold text-sm text-gray-800">剧情时间线</h3>
+                  <p className="text-[10px] text-gray-500 leading-tight">全局记忆库 · {timeline.length} 条记录</p>
+                </div>
+              </div>
+
+              {timeline.length === 0 ? (
+                <div className="text-center py-10 text-gray-400 text-xs">
+                  <p className="text-2xl mb-2">📭</p>
+                  <p>暂无记忆</p>
+                  <p className="mt-1">生成章节并保存后，</p>
+                  <p>AI 会为你自动提取记忆</p>
+                </div>
+              ) : (
+                /* ── 水平滑动时间轴 ── */
+                <div className="flex gap-3 overflow-x-auto pb-2 snap-x snap-mandatory scrollbar-thin">
+                  {timeline.map((entry, idx) => (
+                    <TimelineCard
+                      key={`${entry.chapter_number}-${idx}`}
+                      entry={entry}
+                      index={idx}
+                      locked={locked}
+                    />
+                  ))}
+                </div>
+              )}
+
+              {/* 底部说明 */}
+              {timeline.length > 0 && (
+                <p className="mt-4 text-[10px] text-gray-500 text-center leading-relaxed">
+                  左右滑动浏览 · 点击卡片可展开查看完整记忆
+                </p>
+              )}
+            </>
+          )}
+        </div>
       </div>
-    </div>
+    </>
   )
 }
 
@@ -129,11 +242,9 @@ function TimelineCard({ entry, index, locked }: { entry: TimelineEntry; index: n
   const handleCardClick = () => {
     if (locked) return
     if (expanded) {
-      // 已展开 → 收起
       setExpanded(false)
       setEditing(false)
     } else {
-      // 未展开 → 展开
       setExpanded(true)
     }
   }
@@ -153,6 +264,7 @@ function TimelineCard({ entry, index, locked }: { entry: TimelineEntry; index: n
           transition-all duration-200
           ${locked ? 'cursor-default opacity-80' : 'cursor-pointer hover:shadow-md hover:bg-white/80'}
           ${expanded ? 'w-64' : 'w-44'}
+          md:${expanded ? 'w-64' : 'w-44'}
         `}
         onClick={handleCardClick}
       >

@@ -67,6 +67,9 @@ export default function ChapterStep({ onBack }: Props) {
   const [prevSummary, setPrevSummary] = useState('')
   const [error, setError] = useState('')
 
+  /* ── 移动端 Tab ──────────────── */
+  const [mobileTab, setMobileTab] = useState<'editor' | 'timeline' | 'review'>('editor')
+
   /* ── 流式/扩写 状态 ─────────── */
   const [streamContent, setStreamContent] = useState('')
   const [streamTitle, setStreamTitle] = useState('')
@@ -308,11 +311,32 @@ export default function ChapterStep({ onBack }: Props) {
       <NovelTitleBanner />
 
       <div
-        className="flex gap-4 h-full"
+        className="flex flex-col md:flex-row md:gap-4 h-full"
         onClickCapture={(e) => readOnlyCaptureHandler(readOnly, e)}
       >
+        {/* ── 移动端 Tab 栏 ── */}
+        <div className="md:hidden flex gap-1 mb-3 bg-gray-100 rounded-xl p-1">
+          {([
+            { key: 'editor', label: '✏️ 编辑' },
+            { key: 'timeline', label: '🧠 时间线' },
+            { key: 'review', label: '📚 章节回顾' },
+          ] as const).map((tab) => (
+            <button
+              key={tab.key}
+              onClick={() => setMobileTab(tab.key)}
+              className={`flex-1 py-2 text-xs font-medium rounded-lg transition-colors ${
+                mobileTab === tab.key
+                  ? 'bg-white text-gray-800 shadow-sm'
+                  : 'text-gray-500 hover:text-gray-700'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
         {/* ── 左侧主编辑区 ── */}
-        <div className="flex-1 min-w-0 overflow-y-auto max-h-[80vh] pr-2">
+        <div className={`flex-1 min-w-0 overflow-y-auto max-h-[80vh] pr-0 md:pr-2 ${mobileTab !== 'editor' ? 'hidden md:block' : ''}`}>
 
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-xl font-bold">📖 章节生成</h2>
@@ -698,8 +722,20 @@ export default function ChapterStep({ onBack }: Props) {
         </div>
       </div>
 
-      {/* ── 右侧面板组 ── */}
-      <div className="shrink-0 h-full flex flex-col gap-4">
+      {/* ── 移动端：Tab 内容区 ── */}
+      <div className={`md:hidden ${mobileTab === 'timeline' ? '' : 'hidden'}`}>
+        <div className="bg-white/60 backdrop-blur-sm rounded-2xl border border-white/50 shadow-lg p-4 max-h-[70vh] overflow-y-auto">
+          <TimelinePanel locked={locked} mobileInline />
+        </div>
+      </div>
+      <div className={`md:hidden ${mobileTab === 'review' ? '' : 'hidden'}`}>
+        <div className="bg-white/60 backdrop-blur-sm rounded-2xl border border-white/50 shadow-lg p-4 max-h-[70vh] overflow-y-auto">
+          <ChaptersReviewPanel mobileInline />
+        </div>
+      </div>
+
+      {/* ── PC 端：右侧面板组 ── */}
+      <div className="hidden md:flex shrink-0 h-full flex-col gap-4">
         <TimelinePanel locked={locked} />
         <ChaptersReviewPanel />
       </div>

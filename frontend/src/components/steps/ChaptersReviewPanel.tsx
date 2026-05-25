@@ -1,85 +1,201 @@
 /* ──────────────────────────────────────────────
-   ChaptersReviewPanel — 已生成章节回顾面板
-   可水平滑动浏览每一章的标题与正文
+   已生成章节回顾面板 — Chapters Review Console
+   毛玻璃 + 水平滑动卡片流 + 可展开查看全文
+
+   响应式策略：
+   - PC 端 (md+)：右侧可折叠侧边栏
+   - 移动端 (<md)：底部 FAB 浮动按钮 + 全屏 Modal
    ────────────────────────────────────────────── */
 
 import { useState } from 'react'
 import { useGenerationStore } from '../../stores/generationStore'
+import type { Chapter } from '../../types'
 
-export default function ChaptersReviewPanel() {
+interface ChaptersReviewPanelProps {
+  mobileInline?: boolean
+}
+
+export default function ChaptersReviewPanel({ mobileInline = false }: ChaptersReviewPanelProps) {
   const chapters = useGenerationStore((s) => s.chapters)
   const [collapsed, setCollapsed] = useState(false)
+  const [mobileOpen, setMobileOpen] = useState(false)
+
+  /* ── 移动端内联模式：直接渲染内容（无 FAB / Modal） ── */
+  if (mobileInline) {
+    return (
+      <>
+        <div className="flex items-center gap-2 mb-4">
+          <span className="text-lg">📚</span>
+          <div>
+            <h3 className="font-semibold text-sm text-gray-800">已生成章节</h3>
+            <p className="text-[10px] text-gray-400">共 {chapters.length} 章</p>
+          </div>
+        </div>
+        {chapters.length === 0 ? (
+          <div className="text-center py-10 text-gray-400 text-xs">
+            <p className="text-2xl mb-2">📭</p>
+            <p>暂无已保存章节</p>
+            <p className="mt-1">生成并保存后，可在此随时回顾</p>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3">
+            {chapters.map((ch) => (
+              <ChapterCard key={`${ch.chapter_number}-${ch.id ?? ch.title}`} chapter={ch} />
+            ))}
+          </div>
+        )}
+      </>
+    )
+  }
 
   return (
-    <div
-      className={`
-        relative transition-all duration-300 ease-in-out
-        ${collapsed ? 'w-14' : 'w-80'}
-      `}
-    >
-      {/* 折叠/展开触发器 */}
+    <>
+      {/* ═══ 移动端：FAB 浮动按钮 ═══ */}
       <button
-        onClick={() => setCollapsed((v) => !v)}
+        onClick={() => setMobileOpen(true)}
         className="
-          absolute -left-3 top-6 z-10
-          w-6 h-6 rounded-full
-          bg-white/80 backdrop-blur border border-gray-200
+          md:hidden fixed bottom-6 right-6 z-40
+          w-14 h-14 rounded-full
+          bg-emerald-600 text-white shadow-lg
           flex items-center justify-center
-          text-xs text-gray-500 hover:text-gray-800
-          shadow-sm hover:shadow-md
+          text-lg
+          hover:bg-emerald-700 active:scale-95
           transition-all
         "
-        title={collapsed ? '展开章节回顾' : '折叠章节回顾'}
+        title="章节回顾"
       >
-        {collapsed ? '▶' : '◀'}
+        📚
+        {chapters.length > 0 && (
+          <span className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center">
+            {chapters.length}
+          </span>
+        )}
       </button>
 
-      {/* 面板主体 */}
-      <div
-        className={`
-          h-full overflow-y-auto rounded-2xl
-          bg-white/40 backdrop-blur-xl
-          border border-white/50 shadow-lg
-          transition-all duration-300
-          ${collapsed ? 'opacity-0 pointer-events-none p-0' : 'opacity-100 p-4'}
-        `}
-      >
-        {!collapsed && (
-          <>
-            {/* 标题 */}
-            <div className="flex items-center gap-2 mb-4">
-              <span className="text-lg">📚</span>
-              <div>
-                <h3 className="font-semibold text-sm text-gray-800">已生成章节</h3>
-                <p className="text-[10px] text-gray-400 leading-tight">共 {chapters.length} 章</p>
-              </div>
+      {/* ═══ 移动端：全屏 Modal ═══ */}
+      {mobileOpen && (
+        <div className="md:hidden fixed inset-0 z-50 flex flex-col">
+          {/* 遮罩 */}
+          <div
+            className="absolute inset-0 bg-black/40 backdrop-blur-sm"
+            onClick={() => setMobileOpen(false)}
+          />
+          {/* 内容面板 */}
+          <div className="relative mt-auto bg-white rounded-t-2xl max-h-[85vh] flex flex-col shadow-2xl">
+            {/* 拖拽条 */}
+            <div className="flex justify-center py-3">
+              <div className="w-10 h-1 rounded-full bg-gray-300" />
             </div>
 
-            {chapters.length === 0 ? (
-              <div className="text-center py-10 text-gray-400 text-xs">
-                <p className="text-2xl mb-2">📭</p>
-                <p>暂无已保存章节</p>
-                <p className="mt-1">生成并保存后，</p>
-                <p>可在此随时回顾</p>
+            {/* 标题栏 */}
+            <div className="flex items-center justify-between px-5 pb-3 border-b border-gray-100">
+              <div className="flex items-center gap-2">
+                <span className="text-lg">📚</span>
+                <div>
+                  <h3 className="font-semibold text-sm text-gray-800">已生成章节</h3>
+                  <p className="text-[10px] text-gray-500">共 {chapters.length} 章</p>
+                </div>
               </div>
-            ) : (
-              /* ── 章节卡片流（水平滑动） ── */
-              <div className="flex gap-3 overflow-x-auto pb-2 snap-x snap-mandatory scrollbar-thin scrollbar-thumb-gray-300 scrollbar-track-transparent">
-                {chapters.map((ch) => (
-                  <ChapterCard key={`${ch.chapter_number}-${ch.id ?? ch.title}`} chapter={ch} />
-                ))}
+              <button
+                onClick={() => setMobileOpen(false)}
+                className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center text-gray-500 hover:bg-gray-200"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* 可滚动内容区 */}
+            <div className="flex-1 overflow-y-auto p-5">
+              {chapters.length === 0 ? (
+                <div className="text-center py-16 text-gray-400 text-xs">
+                  <p className="text-3xl mb-3">📭</p>
+                  <p>暂无已保存章节</p>
+                  <p className="mt-1">生成并保存后，可在此随时回顾</p>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-3">
+                  {chapters.map((ch) => (
+                    <ChapterCard key={`${ch.chapter_number}-${ch.id ?? ch.title}`} chapter={ch} />
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ═══ PC 端：原有可折叠侧边栏 ═══ */}
+      <div
+        className={`
+          hidden md:block
+          relative transition-all duration-300 ease-in-out
+          ${collapsed ? 'w-14' : 'w-80'}
+        `}
+      >
+        {/* 折叠/展开触发器 */}
+        <button
+          onClick={() => setCollapsed((v) => !v)}
+          className="
+            absolute -left-3 top-6 z-10
+            w-6 h-6 rounded-full
+            bg-white/80 backdrop-blur border border-gray-200
+            flex items-center justify-center
+            text-xs text-gray-500 hover:text-gray-800
+            shadow-sm hover:shadow-md
+            transition-all
+          "
+          title={collapsed ? '展开章节回顾' : '折叠章节回顾'}
+        >
+          {collapsed ? '▶' : '◀'}
+        </button>
+
+        {/* 面板主体 */}
+        <div
+          className={`
+            h-full overflow-y-auto rounded-2xl
+            bg-white/40 backdrop-blur-xl
+            border border-white/50 shadow-lg
+            transition-all duration-300
+            ${collapsed ? 'opacity-0 pointer-events-none p-0' : 'opacity-100 p-4'}
+          `}
+        >
+          {!collapsed && (
+            <>
+              {/* 标题 */}
+              <div className="flex items-center gap-2 mb-4">
+                <span className="text-lg">📚</span>
+                <div>
+                  <h3 className="font-semibold text-sm text-gray-800">已生成章节</h3>
+                  <p className="text-[10px] text-gray-400 leading-tight">共 {chapters.length} 章</p>
+                </div>
               </div>
-            )}
-          </>
-        )}
+
+              {chapters.length === 0 ? (
+                <div className="text-center py-10 text-gray-400 text-xs">
+                  <p className="text-2xl mb-2">📭</p>
+                  <p>暂无已保存章节</p>
+                  <p className="mt-1">生成并保存后，</p>
+                  <p>可在此随时回顾</p>
+                </div>
+              ) : (
+                /* ── 章节卡片流（水平滑动） ── */
+                <div className="flex gap-3 overflow-x-auto pb-2 snap-x snap-mandatory scrollbar-thin scrollbar-thumb-gray-300 scrollbar-track-transparent">
+                  {chapters.map((ch) => (
+                    <ChapterCard key={`${ch.chapter_number}-${ch.id ?? ch.title}`} chapter={ch} />
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </div>
       </div>
-    </div>
+    </>
   )
 }
 
-/* ── 单张章节卡片（可展开查看正文） ──────── */
+/* ── 章节卡片（可展开查看正文） ──────── */
 
-function ChapterCard({ chapter }: { chapter: import('../../types').Chapter }) {
+function ChapterCard({ chapter }: { chapter: Chapter }) {
   const [expanded, setExpanded] = useState(false)
 
   return (
