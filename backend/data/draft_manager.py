@@ -244,3 +244,27 @@ def list_chapters(workspace: str = "") -> list[dict]:
     except (json.JSONDecodeError, OSError) as exc:
         logger.exception("章节列表读取失败: %s", exc)
         return []
+
+
+def merge_draft(partial_data: dict, workspace: str = "") -> None:
+    """增量合并 — 加载已有草稿，合并变化字段，回写磁盘。
+
+    用于 PATCH /api/archive/save，前端只发送变化的字段。
+    合并策略：顶层 key 覆盖合并（非嵌套 merge）。
+
+    Args:
+        partial_data: 只包含变化字段的 dict
+        workspace: 工作区标识（通行证），用于数据隔离
+    """
+    _ensure_dir(workspace)
+    existing = load(workspace) or {}
+    existing.update(partial_data)
+    try:
+        _get_driver().save_draft(existing, workspace)
+        draft_path = _resolve_draft_path(workspace)
+        if draft_path.exists():
+            size_kb = draft_path.stat().st_size / 1024
+            logger.info("增量存档成功: %s (%.1f KB, %d 字段更新)", draft_path, size_kb, len(partial_data))
+    except OSError as exc:
+        logger.exception("增量存档写入失败: %s", exc)
+        raise RuntimeError(f"增量存档写入失败: {exc}") from exc

@@ -87,6 +87,24 @@ async def save_draft(req: SaveDraftRequest, workspace: str = Depends(get_workspa
         raise HTTPException(status_code=500, detail=f"存档失败: {exc}") from exc
 
 
+@router.patch("/save")
+async def save_draft_incremental(
+    body: dict, workspace: str = Depends(get_workspace)
+) -> dict:
+    """增量存档 — 只传输变化的字段，后端合并到已有草稿。
+
+    前端 change-detection 检测到哪些字段发生变化后，
+    只将变化的字段通过此接口发送，减少传输量。
+    后端加载已有草稿 → 合并变化字段 → 回写。
+    """
+    try:
+        draft_manager.merge_draft(body, workspace)
+        return {"ok": True}
+    except Exception as exc:
+        logger.exception("增量存档失败")
+        raise HTTPException(status_code=500, detail=f"增量存档失败: {exc}") from exc
+
+
 @router.post("/finalize")
 async def finalize_novel(body: dict, workspace: str = Depends(get_workspace)) -> dict:
     """小说正式完结，删除后端物理草稿文件 + 阅后即焚（物理删除被消耗的灵感脑洞）。

@@ -121,6 +121,23 @@ async function post<T>(url: string, body: unknown): Promise<T> {
   return deepCleanJsonMarkers(raw)
 }
 
+async function patch<T>(url: string, body: unknown): Promise<T> {
+  const res = await fetch(url, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Test-Passkey': getPasskey(),
+    },
+    body: JSON.stringify(body),
+  })
+  if (!res.ok) {
+    const detail = (await res.json().catch(() => null))?.detail ?? res.statusText
+    throw new Error(detail)
+  }
+  const raw: T = await res.json()
+  return deepCleanJsonMarkers(raw)
+}
+
 
 /* ── 世界观 ─────────────────────────────────── */
 
@@ -454,6 +471,11 @@ export function loadDraftFromBackend() {
     if (!r.ok) throw new Error('加载草稿失败')
     return r.json() as Promise<{ draft: Record<string, unknown> | null }>
   })
+}
+
+/** 增量存档 — 只发送变化的字段，后端合并到已有草稿。 */
+export function saveDraftIncremental(changedFields: Record<string, unknown>) {
+  return patch<{ ok: boolean }>(`${ARCHIVE_BASE}/save`, changedFields)
 }
 
 /** 小说正式完结，删除后端物理草稿 + 阅后即焚。
