@@ -469,6 +469,114 @@ class GenerationService:
         )
 
     # ------------------------------------------------------------------
+    # 分层记忆系统 — 卷级摘要 & 全书摘要生成
+    # ------------------------------------------------------------------
+
+    async def generate_volume_summary(
+        self,
+        volume_number: int,
+        start_chapter: int,
+        end_chapter: int,
+        chapter_summaries: list[dict],
+        world_setting: WorldSetting | None = None,
+    ) -> dict:
+        """将 10-20 章的详细摘要合并为卷级摘要（200-400 字）。
+
+        Args:
+            volume_number: 卷序号
+            start_chapter: 起始章节号
+            end_chapter: 结束章节号
+            chapter_summaries: 本卷各章的摘要列表 [{chapter_number, summary, state_changes}]
+            world_setting: 可选的世界观设定（辅助 LLM 理解上下文）
+
+        Returns:
+            {title, summary, key_events}
+        """
+        chapters_text = "\n".join(
+            f"第{c['chapter_number']}章：{c.get('summary', '')} | 状态：{c.get('state_changes', '')}"
+            for c in chapter_summaries
+        )
+
+        system_prompt = (
+            "你是一位资深小说编辑。你的任务是将多章的详细摘要合并为一个卷级摘要。\n"
+            "要求：\n"
+            "1. 用 200-400 字概括本卷的核心剧情走向\n"
+            "2. 提取 3-5 个关键事件（每条不超过 20 字）\n"
+            "3. 为本卷起一个简短标题（不超过 15 字）\n\n"
+            "请严格按以下 JSON 格式输出：\n"
+            '{"title":"卷标题","summary":"卷级摘要（200-400字）","key_events":["事件1","事件2","事件3"]}'
+        )
+
+        user_prompt = f"以下是第 {start_chapter} 章到第 {end_chapter} 章的剧情摘要：\n\n{chapters_text}"
+
+        try:
+            raw = await self._llm.generate(prompt=user_prompt, system_prompt=system_prompt)
+        except LLMClientError as exc:
+            raise GenerationServiceError(f"卷级摘要生成失败: {exc}") from exc
+
+        data = self._parse_json(raw, "volume_summary")
+        return {
+            "volume_number": volume_number,
+            "start_chapter": start_chapter,
+            "end_chapter": end_chapter,
+            "title": data.get("title", f"第{volume_number}卷"),
+            "summary": data.get("summary", ""),
+            "key_events": data.get("key_events", []),
+        }
+
+    async def generate_novel_summary(
+        self,
+        title: str,
+        genre: str,
+        total_chapters: int,
+        volume_summaries: list[dict],
+        world_description: str = "",
+    ) -> dict:
+        """基于卷级摘要生成全书级摘要（100-200 字）。
+
+        Args:
+            title: 书名
+            genre: 类型
+            total_chapters: 当前总章数
+            volume_summaries: 卷级摘要列表 [{volume_number, title, summary}]
+            world_description: 世界观描述（可选）
+
+        Returns:
+            {title, summary, genre, total_chapters}
+        """
+        volumes_text = "\n".join(
+            f"第{v['volume_number']}卷《{v.get('title', '')}》：{v.get('summary', '')}"
+            for v in volume_summaries
+        )
+
+        system_prompt = (
+            "你是一位资深小说编辑。你的任务是基于各卷摘要，生成全书核心主线摘要。\n"
+            "要求：用 100-200 字概括整本书的核心主线、主题和走向。\n\n"
+            "请严格按以下 JSON 格式输出：\n"
+            '{"summary":"全书核心主线摘要（100-200字）"}'
+        )
+
+        user_prompt = (
+            f"书名：{title}\n类型：{genre}\n当前进度：{total_chapters} 章\n\n"
+            f"各卷摘要：\n{volumes_text}"
+        )
+        if world_description:
+            user_prompt += f"\n\n世界观概述：{world_description[:500]}"
+
+        try:
+            raw = await self._llm.generate(prompt=user_prompt, system_prompt=system_prompt)
+        except LLMClientError as exc:
+            raise GenerationServiceError(f"全书摘要生成失败: {exc}") from exc
+
+        data = self._parse_json(raw, "novel_summary")
+        return {
+            "title": title,
+            "summary": data.get("summary", ""),
+            "genre": genre,
+            "total_chapters": total_chapters,
+        }
+
+    # ------------------------------------------------------------------
     # 章内细纲生成（路线 B 第一步）
     # ------------------------------------------------------------------
 
@@ -482,6 +590,8 @@ class GenerationService:
         style_profile: StyleProfile | None = None,
         timeline: list[TimelineEntry] | None = None,
         target_total_chapters: int | None = None,
+        volume_summaries: list | None = None,
+        novel_summary: object | None = None,
     ) -> ChapterOutline:
         """生成章内细纲：AI 根据当前进度生成 3~4 个细分情节小节。
 
@@ -490,7 +600,9 @@ class GenerationService:
         world_ctx = self._pm.build_world_context(world_setting)
         chars_ctx = self._pm.build_characters_context(characters)
         plot_ctx = self._pm.build_plot_context(plot_outline)
-        system_prompt = self._pm.build_chapter_outline_system_prompt(style_profile, timeline)
+        system_prompt = self._pm.build_chapter_outline_system_prompt(
+            style_profile, timeline, volume_summaries=volume_summaries, novel_summary=novel_summary
+        )
         user_prompt = self._pm.build_chapter_outline_user_prompt(
             world_ctx,
             chars_ctx,
@@ -551,6 +663,8 @@ class GenerationService:
         style_profile: StyleProfile | None = None,
         timeline: list[TimelineEntry] | None = None,
         temp_injection: str | None = None,
+        volume_summaries: list | None = None,
+        novel_summary: object | None = None,
     ) -> Chapter:
         """基于用户确认/编辑后的章内细纲，生成章节正文。
 
@@ -566,6 +680,8 @@ class GenerationService:
             style_profile,
             timeline,
             temp_injection=temp_injection,
+            volume_summaries=volume_summaries,
+            novel_summary=novel_summary,
         )
         user_prompt = self._pm.build_chapter_from_outline_user_prompt(
             world_ctx,
@@ -624,6 +740,8 @@ class GenerationService:
         timeline: list[TimelineEntry] | None = None,
         target_total_chapters: int | None = None,
         temp_injection: str | None = None,
+        volume_summaries: list | None = None,
+        novel_summary: object | None = None,
     ) -> Chapter:
         """基于世界观、角色和剧情节点生成章节内容。
 
@@ -640,6 +758,8 @@ class GenerationService:
             style_profile,
             timeline,
             temp_injection=temp_injection,
+            volume_summaries=volume_summaries,
+            novel_summary=novel_summary,
         )
         user_prompt = self._pm.build_chapter_user_prompt(
             world_ctx,
@@ -843,6 +963,8 @@ class GenerationService:
         timeline: list[TimelineEntry] | None = None,
         target_total_chapters: int | None = None,
         temp_injection: str | None = None,
+        volume_summaries: list | None = None,
+        novel_summary: object | None = None,
     ) -> AsyncGenerator[dict[str, object], None]:
         """流式生成章节正文，逐 chunk yield SSE 事件。
 
@@ -859,6 +981,8 @@ class GenerationService:
             style_profile,
             timeline,
             temp_injection=temp_injection,
+            volume_summaries=volume_summaries,
+            novel_summary=novel_summary,
         )
         user_prompt = self._pm.build_chapter_stream_user_prompt(
             world_ctx,

@@ -616,3 +616,55 @@ export async function fetchChapterStream(
     reader.releaseLock()
   }
 }
+
+/* ── 分层记忆系统 — 摘要生成 API ──────────────────────── */
+
+export interface VolumeSummaryResponse {
+  volume_number: number
+  start_chapter: number
+  end_chapter: number
+  title: string
+  summary: string
+  key_events: string[]
+}
+
+export interface NovelSummaryResponse {
+  title: string
+  summary: string
+  genre: string
+  total_chapters: number
+}
+
+/** 将 10-20 章的详细摘要合并为卷级摘要。 */
+export function generateVolumeSummary(
+  volumeNumber: number,
+  startChapter: number,
+  endChapter: number,
+  chapterSummaries: { chapter_number: number; summary: string; state_changes: string }[],
+  worldSetting?: WorldSetting,
+) {
+  return post<VolumeSummaryResponse>(`${BASE}/volume_summary`, {
+    volume_number: volumeNumber,
+    start_chapter: startChapter,
+    end_chapter: endChapter,
+    chapter_summaries: chapterSummaries,
+    world_setting: worldSetting ?? null,
+  })
+}
+
+/** 基于卷级摘要生成全书级摘要。 */
+export function generateNovelSummary(
+  title: string,
+  genre: string,
+  totalChapters: number,
+  volumeSummaries: { volume_number: number; title: string; summary: string }[],
+  worldDescription = '',
+) {
+  return post<NovelSummaryResponse>(`${BASE}/novel_summary`, {
+    title,
+    genre,
+    total_chapters: totalChapters,
+    volume_summaries: volumeSummaries,
+    world_description: worldDescription,
+  })
+}

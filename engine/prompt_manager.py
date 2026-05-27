@@ -5,9 +5,11 @@ from __future__ import annotations
 from shared.schemas import (
     ChapterOutline,
     Character,
+    NovelSummary,
     PlotOutline,
     StyleProfile,
     TimelineEntry,
+    VolumeSummary,
     WorldSetting,
 )
 
@@ -89,6 +91,68 @@ class PromptManager:
             "但不得推翻 timeline 中已记录的状态。"
         )
         blocks.append("")
+
+        return "\n".join(blocks)
+
+    @staticmethod
+    def _build_hierarchical_memory_block(
+        timeline: list[TimelineEntry] | None,
+        volume_summaries: list[VolumeSummary] | None = None,
+        novel_summary: NovelSummary | None = None,
+    ) -> str:
+        """构建分层记忆提示块 — 百万字长篇的核心上下文管理。
+
+        注入策略（从宏观到微观）：
+        1. 全书级摘要（100-200 字）— 帮助 LLM 理解全书主旨
+        2. 最近 2 卷摘要（每卷 200-400 字）— 中期记忆
+        3. 最近 10 章详细 timeline — 短期精确记忆
+
+        若无卷级/全书摘要，降级为原有 timeline 模式。
+        """
+        blocks: list[str] = []
+
+        # ── 全书级摘要 ──
+        if novel_summary and novel_summary.summary:
+            blocks.append("【全书主线摘要】")
+            blocks.append(novel_summary.summary)
+            blocks.append("")
+
+        # ── 卷级摘要（最近 2 卷） ──
+        if volume_summaries:
+            recent_volumes = volume_summaries[-2:]
+            if recent_volumes:
+                blocks.append("【近期卷级剧情回顾】")
+                for vol in recent_volumes:
+                    blocks.append(f"── 第 {vol.volume_number} 卷：{vol.title}（第{vol.start_chapter}-{vol.end_chapter}章）──")
+                    blocks.append(vol.summary)
+                    if vol.key_events:
+                        blocks.append(f"关键事件：{'；'.join(vol.key_events[:5])}")
+                    blocks.append("")
+
+        # ── 最近 10 章详细 timeline（短期精确记忆） ──
+        if timeline:
+            recent = timeline[-10:]
+            blocks.append(f"【最近动态与前情提要 (最近 {len(recent)} 章)】")
+            blocks.append("以下内容是最近章节中已经发生且不可更改的既定事实。")
+            blocks.append("你在撰写新章节时，必须严格对齐以下所有条目，绝对不允许与它们产生任何矛盾：")
+            blocks.append("")
+
+            for entry in recent:
+                blocks.append(f"─── 第 {entry.chapter_number} 章 ───")
+                if entry.summary:
+                    blocks.append(f"剧情摘要：{entry.summary}")
+                if entry.state_changes:
+                    blocks.append(f"关键状态变更：{entry.state_changes}")
+                blocks.append("")
+
+            blocks.append("【约束指令】")
+            blocks.append("1. 上述所有条目均为已发生的「既定事实」，新章节的内容必须完全兼容这些事实。")
+            blocks.append("2. 角色境界、伤势、宝物持有、人际关系等状态必须与 timeline 中记录的一致。")
+            blocks.append(
+                "3. 如果新章节需要推进某个角色的变化（如突破、死亡），请在后续新章节中合理描写，"
+                "但不得推翻 timeline 中已记录的状态。"
+            )
+            blocks.append("")
 
         return "\n".join(blocks)
 
@@ -423,6 +487,8 @@ class PromptManager:
     def build_chapter_outline_system_prompt(
         style: StyleProfile | None = None,
         timeline: list[TimelineEntry] | None = None,
+        volume_summaries: list[VolumeSummary] | None = None,
+        novel_summary: NovelSummary | None = None,
     ) -> str:
         """章内细纲生成的 System Prompt。
 
@@ -436,11 +502,11 @@ class PromptManager:
         style_block = PromptManager._build_style_block(style)
         if style_block:
             prompt += f"\n\n{style_block}"
-        if timeline and len(timeline) > 10:
-            timeline = timeline[-10:]
-        timeline_block = PromptManager._build_timeline_block(timeline)
-        if timeline_block:
-            prompt += f"\n\n{timeline_block}"
+        memory_block = PromptManager._build_hierarchical_memory_block(
+            timeline, volume_summaries, novel_summary
+        )
+        if memory_block:
+            prompt += f"\n\n{memory_block}"
         return prompt
 
     @staticmethod
@@ -512,6 +578,8 @@ class PromptManager:
         style: StyleProfile | None = None,
         timeline: list[TimelineEntry] | None = None,
         temp_injection: str | None = None,
+        volume_summaries: list[VolumeSummary] | None = None,
+        novel_summary: NovelSummary | None = None,
     ) -> str:
         """章节生成的 System Prompt。
 
@@ -519,8 +587,8 @@ class PromptManager:
         若传入了 temp_injection，在 prompt 末尾注入【导演临时加戏指令】，
         要求大模型在不破坏主线的前提下自然融入指定元素。
 
-        如果前端传入了 timeline（非空），在 System Prompt 中注入
-        【前情提要与世界线现状】块，强力约束大模型与既定事实对齐。
+        支持分层记忆注入（百万字长篇核心）：
+        - 全书级摘要 + 最近 2 卷摘要 + 最近 10 章详细 timeline
         """
         prompt = (
             "你是一个资深小说作者，擅长在既定的世界观和剧情框架下，"
@@ -529,12 +597,11 @@ class PromptManager:
         style_block = PromptManager._build_style_block(style)
         if style_block:
             prompt += f"\n\n{style_block}"
-        # 滑动窗口：长篇连载时只保留最近 10 章摘要，防止 Token 成本爆炸
-        if timeline and len(timeline) > 10:
-            timeline = timeline[-10:]
-        timeline_block = PromptManager._build_timeline_block(timeline)
-        if timeline_block:
-            prompt += f"\n\n{timeline_block}"
+        memory_block = PromptManager._build_hierarchical_memory_block(
+            timeline, volume_summaries, novel_summary
+        )
+        if memory_block:
+            prompt += f"\n\n{memory_block}"
 
         # ── 导演模式：临时加戏 ─────────────────────────────────────
         if temp_injection:

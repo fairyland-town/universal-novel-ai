@@ -65,6 +65,24 @@ export interface TimelineEntry {
   state_changes: string
 }
 
+/** 卷级摘要 — 每 10-20 章合并一次 */
+export interface VolumeSummary {
+  volume_number: number
+  start_chapter: number
+  end_chapter: number
+  title: string
+  summary: string
+  key_events: string[]
+}
+
+/** 全书级摘要 — 核心主线 100-200 字 */
+export interface NovelSummary {
+  title: string
+  summary: string
+  genre: string
+  total_chapters: number
+}
+
 /* ── 章内细纲（路线 B） ────────────── */
 
 export interface ChapterOutlineItem {

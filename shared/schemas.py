@@ -273,6 +273,37 @@ class TimelineEntry(BaseModel):
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
+class VolumeSummary(BaseModel):
+    """卷级摘要 — 每 10-20 章合并一次，用于长篇小说的中期记忆。
+
+    百万字长篇场景下，单章摘要累积到 100+ 条后无法全部注入 prompt。
+    卷级摘要将 10-20 章的详细摘要压缩为 200-400 字的中期记忆。
+    """
+
+    volume_number: int = Field(..., ge=1, description="卷序号")
+    start_chapter: int = Field(..., ge=1, description="起始章节号")
+    end_chapter: int = Field(..., ge=1, description="结束章节号")
+    title: str = Field(default="", description="卷标题")
+    summary: str = Field(default="", description="卷级剧情摘要（200-400字）")
+    key_events: list[str] = Field(default_factory=list, description="关键事件列表")
+    version: int = Field(default=1, ge=1, description="版本号")
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+class NovelSummary(BaseModel):
+    """全书级摘要 — 核心主线 100-200 字。
+
+    随时可供 prompt 注入，帮助 LLM 理解全书主旨和走向。
+    """
+
+    title: str = Field(default="", description="书名")
+    summary: str = Field(default="", description="全书核心主线摘要（100-200字）")
+    genre: str = Field(default="", description="类型")
+    total_chapters: int = Field(default=0, description="当前总章数")
+    version: int = Field(default=1, ge=1, description="版本号")
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
 class StyleProfile(BaseModel):
     """全局风格配置 — 用户选择的类型 + LLM 分析结果 + 组合的系统指令。"""
 

@@ -50,6 +50,8 @@ class SaveDraftRequest(BaseModel):
     source_inspiration_id: str = Field(
         default="", description="开书时使用的脑洞灵感 ID（阅后即焚用）"
     )
+    volume_summaries: list[dict] = Field(default_factory=list, description="卷级摘要列表")
+    novel_summary: dict | None = Field(default=None, description="全书级摘要")
 
 
 @router.get("/load")

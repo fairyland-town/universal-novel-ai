@@ -11,9 +11,11 @@ import type {
   ChapterOutline,
   Character,
   GenerationConfig,
+  NovelSummary,
   PlotOutline,
   StyleProfile,
   TimelineEntry,
+  VolumeSummary,
   WorldSetting,
 } from '../types'
 
@@ -87,6 +89,12 @@ interface GenerationState {
   /* ── 🧠 灵感溯源：阅后即焚闭环 ──────────── */
   /** 开书时消耗的脑洞灵感 ID（用于完结/重置时物理删除） */
   sourceInspirationId: string
+
+  /* ── 分层记忆系统 ──────────────────────── */
+  /** 卷级摘要列表（每 10-20 章自动生成） */
+  volumeSummaries: VolumeSummary[]
+  /** 全书级摘要 */
+  novelSummary: NovelSummary | null
 
   /** 设置 AI 一键生成的本书简介 */
   setBookDescription: (text: string) => void
@@ -168,6 +176,12 @@ interface GenerationState {
   /* ── 🧠 灵感溯源 ────────────────────── */
   /** 设置开书时消耗的脑洞灵感 ID */
   setSourceInspirationId: (id: string) => void
+
+  /* ── 分层记忆系统 actions ────────────── */
+  /** 添加卷级摘要 */
+  addVolumeSummary: (summary: VolumeSummary) => void
+  /** 设置全书级摘要 */
+  setNovelSummary: (summary: NovelSummary | null) => void
 }
 
 /* ── 辅助类型 ────────────────────────────── */
@@ -228,6 +242,10 @@ const initialState = {
 
   /* ── 🧠 灵感溯源默认值 ──────── */
   sourceInspirationId: '',
+
+  /* ── 分层记忆系统默认值 ────── */
+  volumeSummaries: [] as VolumeSummary[],
+  novelSummary: null as NovelSummary | null,
 }
 
 export const useGenerationStore = create<GenerationState>()(
@@ -449,6 +467,25 @@ export const useGenerationStore = create<GenerationState>()(
           if (!s.chapter) return s
           return { chapter: { ...s.chapter, [key]: value } }
         }),
+
+      /* ── 分层记忆系统 actions ────────────── */
+      addVolumeSummary: (summary) =>
+        set((s) => {
+          const exists = s.volumeSummaries.find((v) => v.volume_number === summary.volume_number)
+          if (exists) {
+            return {
+              volumeSummaries: s.volumeSummaries.map((v) =>
+                v.volume_number === summary.volume_number ? summary : v,
+              ),
+            }
+          }
+          return {
+            volumeSummaries: [...s.volumeSummaries, summary].sort(
+              (a, b) => a.volume_number - b.volume_number,
+            ),
+          }
+        }),
+      setNovelSummary: (summary) => set({ novelSummary: summary }),
     }),
     {
       name: getProgressKey(),

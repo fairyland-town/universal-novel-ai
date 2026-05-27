@@ -4,7 +4,9 @@ import {
   fetchChapterStream,
   generateChapterFromOutline,
   generateChapterOutline,
+  generateNovelSummary,
   generateTimelineUpdate,
+  generateVolumeSummary,
 } from '../../services/api'
 import { useGenerationStore } from '../../stores/generationStore'
 import { useReadOnlyToast } from '../useReadOnlyToast'
@@ -36,6 +38,7 @@ export default function ChapterStep({ onBack }: Props) {
     setTempInjection,
     isNavigatedBack,
     chapters,
+    addVolumeSummary, setNovelSummary,
   } = useGenerationStore()
 
   /* ── 初始化迁移：已有 chapter 但未加入 chapters[] ── */
@@ -276,12 +279,54 @@ export default function ChapterStep({ onBack }: Props) {
       )
       addTimelineEntry(entry)
       setPrevSummary(entry.summary)
+
+      // ── 自动触发卷级摘要（每 10 章） ──
+      const store = useGenerationStore.getState()
+      const tl = store.timeline
+      const chNum = chapter.chapter_number
+
+      if (chNum > 0 && chNum % 10 === 0) {
+        const volNum = Math.ceil(chNum / 10)
+        const startCh = (volNum - 1) * 10 + 1
+        const endCh = chNum
+        const chapterSummaries = tl
+          .filter((t) => t.chapter_number >= startCh && t.chapter_number <= endCh)
+          .map((t) => ({
+            chapter_number: t.chapter_number,
+            summary: t.summary,
+            state_changes: t.state_changes,
+          }))
+
+        if (chapterSummaries.length >= 5) {
+          try {
+            const volResult = await generateVolumeSummary(
+              volNum, startCh, endCh, chapterSummaries, world,
+            )
+            addVolumeSummary(volResult)
+
+            // ── 有 2+ 卷时自动更新全书摘要 ──
+            const updatedVolumes = [...store.volumeSummaries, volResult]
+            if (updatedVolumes.length >= 2) {
+              const novelResult = await generateNovelSummary(
+                world.novel_title || world.name,
+                store.style?.genre || '通用',
+                chNum,
+                updatedVolumes,
+                store.world_description,
+              )
+              setNovelSummary(novelResult)
+            }
+          } catch {
+            // 摘要生成失败不阻塞主流程
+          }
+        }
+      }
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : '记忆提取失败')
     } finally {
       setSavingMemory(false)
     }
-  }, [chapter, world, characters, addTimelineEntry, addChapter])
+  }, [chapter, world, characters, addTimelineEntry, addChapter, addVolumeSummary, setNovelSummary])
 
   /* ── 生成下一章 ────────────── */
   const handleNextChapter = () => {

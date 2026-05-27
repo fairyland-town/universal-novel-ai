@@ -523,3 +523,59 @@ async def generate_chapter_stream(req: GenerateChapterStreamRequest) -> Streamin
             "X-Accel-Buffering": "no",
         },
     )
+
+
+# ── 分层记忆系统 — 摘要生成 API ─────────────────────────
+
+
+class VolumeSummaryRequest(BaseModel):
+    """卷级摘要生成请求。"""
+
+    volume_number: int = Field(..., ge=1, description="卷序号")
+    start_chapter: int = Field(..., ge=1, description="起始章节号")
+    end_chapter: int = Field(..., ge=1, description="结束章节号")
+    chapter_summaries: list[dict] = Field(..., description="本卷各章摘要列表")
+    world_setting: dict | None = Field(default=None, description="世界观设定（可选）")
+
+
+class NovelSummaryRequest(BaseModel):
+    """全书级摘要生成请求。"""
+
+    title: str = Field(..., description="书名")
+    genre: str = Field(default="通用", description="类型")
+    total_chapters: int = Field(..., ge=1, description="当前总章数")
+    volume_summaries: list[dict] = Field(..., description="卷级摘要列表")
+    world_description: str = Field(default="", description="世界观描述")
+
+
+@router.post("/volume_summary")
+async def generate_volume_summary(req: VolumeSummaryRequest) -> dict:
+    """将 10-20 章的详细摘要合并为卷级摘要。"""
+    try:
+        world = WorldSetting(**req.world_setting) if req.world_setting else None
+        result = await _service.generate_volume_summary(
+            volume_number=req.volume_number,
+            start_chapter=req.start_chapter,
+            end_chapter=req.end_chapter,
+            chapter_summaries=req.chapter_summaries,
+            world_setting=world,
+        )
+        return result
+    except GenerationServiceError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@router.post("/novel_summary")
+async def generate_novel_summary(req: NovelSummaryRequest) -> dict:
+    """基于卷级摘要生成全书级摘要。"""
+    try:
+        result = await _service.generate_novel_summary(
+            title=req.title,
+            genre=req.genre,
+            total_chapters=req.total_chapters,
+            volume_summaries=req.volume_summaries,
+            world_description=req.world_description,
+        )
+        return result
+    except GenerationServiceError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
