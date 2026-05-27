@@ -332,3 +332,21 @@ class CloudSyncDriver(StorageDriver):
     def load_ideas(self, workspace: str = "") -> list[dict[str, Any]] | None:
         """脑洞灵感库当前仅本地持久化。"""
         return self._local.load_ideas(workspace)
+
+    # ── 按章存取（委托给本地驱动） ─────────────────────────
+
+    def save_chapter(self, chapter_number: int, data: dict[str, Any], workspace: str = "") -> None:
+        """保存单章正文 — 当前仅本地存储。"""
+        self._local.save_chapter(chapter_number, data, workspace)
+
+    def load_chapter(self, chapter_number: int, workspace: str = "") -> dict[str, Any] | None:
+        """加载单章正文。"""
+        return self._local.load_chapter(chapter_number, workspace)
+
+    def delete_chapter(self, chapter_number: int, workspace: str = "") -> None:
+        """删除单章正文文件。"""
+        self._local.delete_chapter(chapter_number, workspace)
+
+    def list_chapters(self, workspace: str = "") -> list[dict[str, Any]]:
+        """获取所有章节的元数据列表。"""
+        return self._local.list_chapters(workspace)

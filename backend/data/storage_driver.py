@@ -63,3 +63,51 @@ class StorageDriver(ABC):
             脑洞列表，若文件不存在则返回 None。
         """
         ...
+
+    # ── 按章存取（百万字长篇核心） ─────────────────────────
+
+    @abstractmethod
+    def save_chapter(self, chapter_number: int, data: dict[str, Any], workspace: str) -> None:
+        """保存单章正文到独立文件。
+
+        Args:
+            chapter_number: 章节序号（从 1 开始）。
+            data: 完整章节数据 dict（含 content）。
+            workspace: 工作区标识（通行证），用于数据隔离。
+        """
+        ...
+
+    @abstractmethod
+    def load_chapter(self, chapter_number: int, workspace: str) -> dict[str, Any] | None:
+        """加载单章正文。
+
+        Args:
+            chapter_number: 章节序号。
+            workspace: 工作区标识（通行证），用于数据隔离。
+
+        Returns:
+            章节数据 dict，若不存在返回 None。
+        """
+        ...
+
+    @abstractmethod
+    def delete_chapter(self, chapter_number: int, workspace: str) -> None:
+        """删除单章正文文件。
+
+        Args:
+            chapter_number: 章节序号。
+            workspace: 工作区标识（通行证），用于数据隔离。
+        """
+        ...
+
+    @abstractmethod
+    def list_chapters(self, workspace: str) -> list[dict[str, Any]]:
+        """获取所有章节的元数据列表（不含 content）。
+
+        Args:
+            workspace: 工作区标识（通行证），用于数据隔离。
+
+        Returns:
+            章节元数据 dict 列表，按 chapter_number 排序。
+        """
+        ...

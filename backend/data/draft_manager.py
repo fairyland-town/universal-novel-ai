@@ -97,6 +97,9 @@ def load(workspace: str = "") -> dict | None:
     - 新格式：{metadata: {...}, data: {...}}
     - 旧格式：直接是草稿 dict（无缝升级）
 
+    自动迁移：若检测到 chapters 含内联 content（旧格式），
+    则自动拆分为按章独立文件，并从主草稿中剥离 content。
+
     Args:
         workspace: 工作区标识（通行证），用于数据隔离
 
@@ -111,12 +114,59 @@ def load(workspace: str = "") -> dict | None:
         data = _get_driver().load_draft(workspace)
         if data is not None:
             logger.info("草稿箱加载成功: %s", draft_path)
+            # 自动迁移：检测旧格式 chapters（含 content 内联）
+            _migrate_chapters_if_needed(data, workspace)
         else:
             logger.info("草稿箱加载返回空: %s", draft_path)
         return data
     except (json.JSONDecodeError, OSError) as exc:
         logger.exception("草稿箱读取失败，视为无草稿: %s", exc)
         return None
+
+
+def _migrate_chapters_if_needed(data: dict, workspace: str) -> None:
+    """检测旧格式草稿（chapters 含内联 content），自动拆分为按章文件。
+
+    迁移后：
+    - 每章 content 存入 data/workspaces/{ws}/chapters/chapter_NNNN.json
+    - data["chapters"] 变为 ChapterMeta 列表（不含 content）
+    - 自动回写 current_draft.json
+    """
+    chapters = data.get("chapters")
+    if not chapters or not isinstance(chapters, list):
+        return
+
+    # 检测是否有内联 content（旧格式标志）
+    has_inline_content = any(
+        isinstance(ch, dict) and ch.get("content") and len(ch["content"]) > 0
+        for ch in chapters
+    )
+    if not has_inline_content:
+        return
+
+    logger.info("检测到旧格式草稿（chapters 含内联 content），开始自动迁移...")
+
+    driver = _get_driver()
+    migrated_count = 0
+    for ch in chapters:
+        if not isinstance(ch, dict):
+            continue
+        chapter_number = ch.get("chapter_number")
+        if chapter_number is None:
+            continue
+        # 保存完整章节到独立文件
+        driver.save_chapter(chapter_number, ch, workspace)
+        migrated_count += 1
+
+    # 从主草稿中剥离 chapters 的 content
+    for ch in chapters:
+        if isinstance(ch, dict) and "content" in ch:
+            ch["content"] = ""
+
+    # 回写主草稿（已剥离 content）
+    _ensure_dir(workspace)
+    driver.save_draft(data, workspace)
+    logger.info("旧格式草稿迁移完成: %d 个章节已拆分为独立文件", migrated_count)
 
 
 def delete(workspace: str = "") -> None:
@@ -141,3 +191,56 @@ def exists(workspace: str = "") -> bool:
         workspace: 工作区标识（通行证），用于数据隔离
     """
     return _resolve_draft_path(workspace).exists()
+
+
+# ── 按章存取（百万字长篇核心） ─────────────────────────
+
+def save_chapter(chapter_number: int, chapter_data: dict, workspace: str = "") -> None:
+    """保存单章正文到独立文件。
+
+    Args:
+        chapter_number: 章节序号（从 1 开始）。
+        chapter_data: 完整章节数据 dict（含 content）。
+        workspace: 工作区标识（通行证），用于数据隔离。
+    """
+    _ensure_dir(workspace)
+    try:
+        _get_driver().save_chapter(chapter_number, chapter_data, workspace)
+        logger.info("章节存档成功: 第%d章 (workspace=%s)", chapter_number, workspace)
+    except OSError as exc:
+        logger.exception("章节存档失败: %s", exc)
+        raise RuntimeError(f"章节存档失败: {exc}") from exc
+
+
+def load_chapter(chapter_number: int, workspace: str = "") -> dict | None:
+    """加载单章正文。
+
+    Args:
+        chapter_number: 章节序号。
+        workspace: 工作区标识（通行证），用于数据隔离。
+
+    Returns:
+        章节数据 dict，若不存在返回 None。
+    """
+    try:
+        return _get_driver().load_chapter(chapter_number, workspace)
+    except (json.JSONDecodeError, OSError) as exc:
+        logger.exception("章节读取失败: %s", exc)
+        return None
+
+
+def delete_chapter(chapter_number: int, workspace: str = "") -> None:
+    """删除单章正文文件。"""
+    try:
+        _get_driver().delete_chapter(chapter_number, workspace)
+    except OSError as exc:
+        logger.exception("章节删除失败: %s", exc)
+
+
+def list_chapters(workspace: str = "") -> list[dict]:
+    """获取所有章节的元数据列表（不含 content）。"""
+    try:
+        return _get_driver().list_chapters(workspace)
+    except (json.JSONDecodeError, OSError) as exc:
+        logger.exception("章节列表读取失败: %s", exc)
+        return []

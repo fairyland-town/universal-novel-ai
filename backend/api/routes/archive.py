@@ -123,3 +123,63 @@ async def finalize_novel(body: dict, workspace: str = Depends(get_workspace)) ->
 async def draft_exists(workspace: str = Depends(get_workspace)) -> dict:
     """快速检查是否存在草稿。"""
     return {"exists": draft_manager.exists(workspace)}
+
+
+# ── 按章存取 API（百万字长篇核心） ─────────────────────────
+
+
+@router.get("/chapters")
+async def list_chapters(workspace: str = Depends(get_workspace)) -> dict:
+    """获取所有章节的元数据列表（不含 content）。
+
+    前端用此接口渲染章节目录/导航，无需加载全部正文。
+    """
+    try:
+        metas = draft_manager.list_chapters(workspace)
+        return {"chapters": metas}
+    except Exception as exc:
+        logger.exception("获取章节列表失败")
+        raise HTTPException(status_code=500, detail=f"获取章节列表失败: {exc}") from exc
+
+
+@router.get("/chapter/{chapter_number}")
+async def load_chapter(chapter_number: int, workspace: str = Depends(get_workspace)) -> dict:
+    """加载单章正文。
+
+    前端在用户点击某章时按需调用，避免一次性加载全部章节。
+    """
+    try:
+        data = draft_manager.load_chapter(chapter_number, workspace)
+        if data is None:
+            return {"chapter": None}
+        return {"chapter": data}
+    except Exception as exc:
+        logger.exception("加载章节失败: 第%d章", chapter_number)
+        raise HTTPException(status_code=500, detail=f"加载章节失败: {exc}") from exc
+
+
+@router.post("/chapter/{chapter_number}")
+async def save_chapter(
+    chapter_number: int, body: dict, workspace: str = Depends(get_workspace)
+) -> dict:
+    """保存单章正文。
+
+    前端在章节生成完成或用户编辑后调用。
+    """
+    try:
+        draft_manager.save_chapter(chapter_number, body, workspace)
+        return {"ok": True}
+    except Exception as exc:
+        logger.exception("保存章节失败: 第%d章", chapter_number)
+        raise HTTPException(status_code=500, detail=f"保存章节失败: {exc}") from exc
+
+
+@router.delete("/chapter/{chapter_number}")
+async def delete_chapter(chapter_number: int, workspace: str = Depends(get_workspace)) -> dict:
+    """删除单章正文。"""
+    try:
+        draft_manager.delete_chapter(chapter_number, workspace)
+        return {"ok": True}
+    except Exception as exc:
+        logger.exception("删除章节失败: 第%d章", chapter_number)
+        raise HTTPException(status_code=500, detail=f"删除章节失败: {exc}") from exc

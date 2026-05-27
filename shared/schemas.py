@@ -128,11 +128,58 @@ class ChapterOutline(BaseModel):
     )
 
 
-class Chapter(BaseModel):
-    """章节内容。"""
+class ChapterMeta(BaseModel):
+    """章节元数据 — 不含正文 content，用于章节列表索引和 localStorage 轻量存储。
+
+    百万字长篇场景下，content 可达数 MB，必须按章存储在后端；
+    前端 localStorage 只保存 ChapterMeta 列表（几十 KB）。
+    """
 
     id: str = Field(default_factory=lambda: str(uuid4()))
-    plot_id: str = Field(..., description="关联大纲 ID")
+    plot_id: str = Field(default="", description="关联大纲 ID")
+    act_order: Optional[int] = Field(default=None, ge=1, description="所属幕序号")
+    chapter_number: int = Field(..., ge=1, description="章节序号")
+    title: str = Field(..., min_length=1, max_length=200, description="章节名")
+    word_count: int = Field(default=0, ge=0, description="字数统计")
+    summary: Optional[str] = Field(default=None, description="章节摘要")
+    status: str = Field(
+        default="drafting", description="状态：drafting / outline_ready / completed"
+    )
+    version: int = Field(default=1, ge=1, description="版本号")
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+    def to_chapter(self, content: str = "") -> "Chapter":
+        """从 ChapterMeta 构建完整 Chapter 对象（注入 content）。"""
+        return Chapter(
+            id=self.id,
+            plot_id=self.plot_id,
+            act_order=self.act_order,
+            chapter_number=self.chapter_number,
+            title=self.title,
+            content=content,
+            word_count=self.word_count,
+            summary=self.summary,
+            status=self.status,
+            version=self.version,
+            created_at=self.created_at,
+            updated_at=self.updated_at,
+        )
+
+    def __hash__(self) -> int:
+        return hash(self.id)
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, ChapterMeta):
+            return NotImplemented
+        return self.id == other.id
+
+
+class Chapter(BaseModel):
+    """章节内容（含正文）。"""
+
+    id: str = Field(default_factory=lambda: str(uuid4()))
+    plot_id: str = Field(default="", description="关联大纲 ID")
     act_order: Optional[int] = Field(default=None, ge=1, description="所属幕序号")
     chapter_number: int = Field(..., ge=1, description="章节序号")
     title: str = Field(..., min_length=1, max_length=200, description="章节名")
@@ -145,6 +192,22 @@ class Chapter(BaseModel):
     version: int = Field(default=1, ge=1, description="版本号")
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+    def to_meta(self) -> "ChapterMeta":
+        """提取不含正文的 ChapterMeta。"""
+        return ChapterMeta(
+            id=self.id,
+            plot_id=self.plot_id,
+            act_order=self.act_order,
+            chapter_number=self.chapter_number,
+            title=self.title,
+            word_count=self.word_count,
+            summary=self.summary,
+            status=self.status,
+            version=self.version,
+            created_at=self.created_at,
+            updated_at=self.updated_at,
+        )
 
     def __hash__(self) -> int:
         return hash(self.id)

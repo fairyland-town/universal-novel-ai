@@ -204,3 +204,60 @@ class LocalJsonDriver(StorageDriver):
             logger.warning("random_ideas.json 数据格式异常，预期 list 但得到 %s", type(result))
             return None
         return result
+
+    # ── 按章存取（百万字长篇核心） ─────────────────────────
+
+    @staticmethod
+    def _chapters_dir(workspace: str) -> Path:
+        """获取指定 workspace 的章节目录路径。"""
+        if workspace:
+            return _workspace_dir(workspace) / "chapters"
+        return _DATA_DIR / "chapters"
+
+    @staticmethod
+    def _chapter_path(workspace: str, chapter_number: int) -> Path:
+        """获取单章文件路径。"""
+        return LocalJsonDriver._chapters_dir(workspace) / f"chapter_{chapter_number:04d}.json"
+
+    def save_chapter(self, chapter_number: int, data: dict[str, Any], workspace: str = "") -> None:
+        """保存单章正文到独立文件。"""
+        path = self._chapter_path(workspace, chapter_number)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        existing = self._atomic_read(path)
+        old_version = self._extract_version(existing) if existing else 0
+        wrapped = self._wrap_with_metadata(data, old_version)
+        self._atomic_write(path, wrapped)
+
+    def load_chapter(self, chapter_number: int, workspace: str = "") -> dict[str, Any] | None:
+        """加载单章正文。"""
+        path = self._chapter_path(workspace, chapter_number)
+        wrapped = self._atomic_read(path)
+        if wrapped is None:
+            return None
+        return self._extract_data(wrapped)
+
+    def delete_chapter(self, chapter_number: int, workspace: str = "") -> None:
+        """删除单章正文文件。"""
+        path = self._chapter_path(workspace, chapter_number)
+        if path.exists():
+            path.unlink()
+            logger.info("已删除章节文件: %s", path)
+
+    def list_chapters(self, workspace: str = "") -> list[dict[str, Any]]:
+        """获取所有章节的元数据列表（不含 content）。"""
+        chapters_dir = self._chapters_dir(workspace)
+        if not chapters_dir.exists():
+            return []
+        result = []
+        for f in sorted(chapters_dir.glob("chapter_*.json")):
+            wrapped = self._atomic_read(f)
+            if wrapped is None:
+                continue
+            data = self._extract_data(wrapped)
+            if data is None:
+                continue
+            # 剥离 content 字段，只返回元数据
+            meta = {k: v for k, v in data.items() if k != "content"}
+            result.append(meta)
+        result.sort(key=lambda x: x.get("chapter_number", 0))
+        return result
