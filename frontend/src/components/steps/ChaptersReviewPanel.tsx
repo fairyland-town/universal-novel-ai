@@ -193,17 +193,44 @@ export default function ChaptersReviewPanel({ mobileInline = false }: ChaptersRe
   )
 }
 
-/* ── 章节卡片（可展开查看正文） ──────── */
+/* ── 章节卡片（可展开查看正文，按需加载） ──────── */
 
 function ChapterCard({ chapter }: { chapter: Chapter }) {
   const [expanded, setExpanded] = useState(false)
+  const [loadedContent, setLoadedContent] = useState<string | null>(null)
+  const [loading, setLoading] = useState(false)
+
+  const handleToggle = async () => {
+    if (expanded) {
+      setExpanded(false)
+      return
+    }
+    setExpanded(true)
+    // 如果已有 content 或已加载过，直接显示
+    if (chapter.content || loadedContent !== null) return
+    // 从后端按需加载正文
+    setLoading(true)
+    try {
+      const { fetchChapterContent } = await import('../../services/api')
+      const data = await fetchChapterContent(chapter.chapter_number)
+      if (data) {
+        setLoadedContent((data as Record<string, unknown>).content as string || '')
+      }
+    } catch {
+      setLoadedContent('')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const displayContent = chapter.content || loadedContent || ''
 
   return (
     <div className="bg-white/60 backdrop-blur-sm rounded-xl shadow-sm border border-white/70 hover:shadow-md transition-all shrink-0 w-64 snap-start">
       {/* 点击展开/折叠 */}
       <button
         className="w-full text-left p-3 focus:outline-none"
-        onClick={() => setExpanded(!expanded)}
+        onClick={handleToggle}
       >
         {/* 章序号 + 标题 */}
         <div className="flex items-start justify-between gap-2">
@@ -211,7 +238,7 @@ function ChapterCard({ chapter }: { chapter: Chapter }) {
             第 {chapter.chapter_number} 章
           </span>
           <span className="text-[9px] text-gray-300 shrink-0">
-            {chapter.word_count ?? chapter.content.length} 字
+            {chapter.word_count || 0} 字
           </span>
         </div>
         <p className="text-xs font-semibold text-gray-700 mt-1 leading-relaxed line-clamp-1">
@@ -226,9 +253,13 @@ function ChapterCard({ chapter }: { chapter: Chapter }) {
       {expanded && (
         <div className="px-3 pb-3">
           <div className="bg-white/80 rounded-lg p-3 border border-gray-100 max-h-80 overflow-y-auto">
-            <p className="text-xs text-gray-700 leading-relaxed whitespace-pre-wrap">
-              {chapter.content || <span className="text-gray-300 italic">暂无正文</span>}
-            </p>
+            {loading ? (
+              <p className="text-xs text-gray-400 italic">加载中...</p>
+            ) : (
+              <p className="text-xs text-gray-700 leading-relaxed whitespace-pre-wrap">
+                {displayContent || <span className="text-gray-300 italic">暂无正文</span>}
+              </p>
+            )}
           </div>
         </div>
       )}

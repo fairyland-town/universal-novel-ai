@@ -61,6 +61,9 @@ export function useAutoSaveDraft() {
 
           // 合并到 Store，触发 persist 中间件同步到 localStorage
           useGenerationStore.setState(draft)
+        } else {
+          // 后端无数据（新通行证），清除 localStorage 残留的旧通行证数据
+          useGenerationStore.getState().reset()
         }
       } catch {
         // 后端草稿读取失败不做干扰，前端继续使用 localStorage 存档
@@ -77,7 +80,13 @@ export function useAutoSaveDraft() {
 
       if (timerRef.current) clearTimeout(timerRef.current)
       timerRef.current = setTimeout(() => {
-        saveDraftToBackend(state).catch(() => {
+        // 章节正文已通过 saveChapterContent 单独保存，
+        // 此处剥离 chapter.content 防止覆盖后端按章存储
+        const stateForSave = {
+          ...state,
+          chapter: state.chapter ? { ...state.chapter, content: '' } : null,
+        }
+        saveDraftToBackend(stateForSave as typeof state).catch(() => {
           // 静默失败，不阻塞用户操作
         })
       }, AUTO_SAVE_DEBOUNCE_MS)

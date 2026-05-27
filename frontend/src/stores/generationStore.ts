@@ -3,7 +3,7 @@
     使用 persist 中间件自动持久化到 localStorage
    ────────────────────────────────────────────── */
 
-import { finalizeDraftBackend } from '../services/api'
+import { finalizeDraftBackend, saveChapterContent } from '../services/api'
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import type {
@@ -16,6 +16,12 @@ import type {
   TimelineEntry,
   WorldSetting,
 } from '../types'
+
+/** 按通行证生成 localStorage key，实现数据隔离 */
+export function getProgressKey(): string {
+  const pk = localStorage.getItem('novel_test_passkey')?.trim()
+  return pk ? `novel_factory_progress_${pk}` : 'novel_factory_progress'
+}
 
 interface GenerationState {
   /** 当前向导步骤索引 (0~4) */
@@ -245,18 +251,23 @@ export const useGenerationStore = create<GenerationState>()(
         }),
 
       setPlot: (p) => set({ plot: p }),
-      setChapter: (ch) =>
-        set((s) => {
-          if (ch && ch.content) {
-            // 自动同步到 chapters[]（防止 persist 异步导致丢失）
+      setChapter: (ch) => {
+        if (ch && ch.content) {
+          // 异步保存章节正文到后端按章存储（不阻塞 UI）
+          saveChapterContent(ch.chapter_number, ch).catch(() => {})
+          // chapters[] 只存储元数据（不含 content），防止 localStorage 膨胀
+          const meta = { ...ch, content: '' }
+          set((s) => {
             const exists = s.chapters.find((c) => c.chapter_number === ch.chapter_number)
             const nextChapters = exists
-              ? s.chapters.map((c) => (c.chapter_number === ch.chapter_number ? ch : c))
-              : [...s.chapters, ch].sort((a, b) => a.chapter_number - b.chapter_number)
+              ? s.chapters.map((c) => (c.chapter_number === ch.chapter_number ? meta : c))
+              : [...s.chapters, meta].sort((a, b) => a.chapter_number - b.chapter_number)
             return { chapter: ch, chapters: nextChapters }
-          }
-          return { chapter: ch }
-        }),
+          })
+        } else {
+          set({ chapter: ch })
+        }
+      },
       setPlotIdea: (text) => set({ plot_idea: text }),
       setGenerating: (v) => set({ isGenerating: v }),
       addTimelineEntry: (entry) =>
@@ -275,7 +286,7 @@ export const useGenerationStore = create<GenerationState>()(
         const state = _get()
         const sourceId = state.sourceInspirationId
 
-        localStorage.removeItem('novel_factory_progress')
+        localStorage.removeItem(getProgressKey())
         // 异步通知后端删除物理草稿文件 + 阅后即焚（传 sourceInspirationId）
         finalizeDraftBackend(sourceId).catch(() => {})
         set({ ...initialState })
@@ -342,14 +353,21 @@ export const useGenerationStore = create<GenerationState>()(
       setBookDescription: (text) => set({ book_description: text }),
       setNovelTitle: (title) => set({ novel_title: title }),
 
-      addChapter: (ch) =>
+      addChapter: (ch) => {
+        // 异步保存章节正文到后端
+        if (ch.content) {
+          saveChapterContent(ch.chapter_number, ch).catch(() => {})
+        }
+        // chapters[] 只存储元数据
+        const meta = { ...ch, content: '' }
         set((s) => {
           const exists = s.chapters.find((c) => c.chapter_number === ch.chapter_number)
           if (exists) {
-            return { chapters: s.chapters.map((c) => (c.chapter_number === ch.chapter_number ? ch : c)) }
+            return { chapters: s.chapters.map((c) => (c.chapter_number === ch.chapter_number ? meta : c)) }
           }
-          return { chapters: [...s.chapters, ch].sort((a, b) => a.chapter_number - b.chapter_number) }
-        }),
+          return { chapters: [...s.chapters, meta].sort((a, b) => a.chapter_number - b.chapter_number) }
+        })
+      },
 
       /* ── 智能导航栏 actions ────────────── */
       setMaxUnlockedStep: (s) =>
@@ -433,11 +451,15 @@ export const useGenerationStore = create<GenerationState>()(
         }),
     }),
     {
-      name: 'novel_factory_progress',
+      name: getProgressKey(),
       storage: createJSONStorage(() => localStorage),
-      // 排除临时运行时状态（不应持久化）
+      // 排除临时运行时状态 + 剥离章节正文（正文存储在后端按章文件中）
       partialize: (state) => {
         const { isGenerating, isNavigatedBack, ...persisted } = state
+        // 当前章节也剥离 content
+        if (persisted.chapter && persisted.chapter.content) {
+          persisted.chapter = { ...persisted.chapter, content: '' }
+        }
         return persisted
       },
 

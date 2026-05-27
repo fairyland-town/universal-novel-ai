@@ -81,19 +81,24 @@ export interface ChapterOutline {
 
 /* ── 章节 ──────────────────────────── */
 
-export interface Chapter {
+/** 章节元数据 — 不含正文 content，用于列表索引和 localStorage 轻量存储 */
+export interface ChapterMeta {
   id: string
   plot_id: string
   act_order: number | null
   chapter_number: number
   title: string
-  content: string
   word_count: number
   summary: string | null
   status: string
   version: number
   created_at: string
   updated_at: string
+}
+
+/** 完整章节（含正文） */
+export interface Chapter extends ChapterMeta {
+  content: string
 }
 
 /* ── 生成配置 ──────────────────────── */

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
+  fetchChapterContent,
   fetchChapterStream,
   generateChapterFromOutline,
   generateChapterOutline,
@@ -44,6 +45,18 @@ export default function ChapterStep({ onBack }: Props) {
       if (!exists) {
         addChapter(chapter)
       }
+    }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* ── 按需加载：从 localStorage 恢复的 chapter 无 content，从后端加载 ── */
+  useEffect(() => {
+    if (chapter && !chapter.content) {
+      fetchChapterContent(chapter.chapter_number).then((data) => {
+        if (data) {
+          const fullChapter = data as unknown as Chapter
+          useGenerationStore.setState({ chapter: fullChapter })
+        }
+      })
     }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 

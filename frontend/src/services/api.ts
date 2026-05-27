@@ -347,13 +347,25 @@ export interface IdeaItemData {
 }
 
 /** 获取后端动态管理的脑洞灵感库完整列表 */
-export function fetchIdeas() {
-  return fetch(INSPIRATIONS_BASE + '/ideas', {
-    headers: { 'X-Test-Passkey': getPasskey() },
-  }).then(r => {
-    if (!r.ok) throw new Error('获取脑洞列表失败')
-    return r.json() as Promise<{ ideas: IdeaItemData[] }>
-  })
+export async function fetchIdeas(): Promise<{ ideas: IdeaItemData[] }> {
+  try {
+    const r = await fetch(INSPIRATIONS_BASE + '/ideas', {
+      headers: { 'X-Test-Passkey': getPasskey() },
+    })
+    if (!r.ok) {
+      console.warn('[fetchIdeas] API 返回非 200:', r.status, r.statusText)
+      return { ideas: [] }
+    }
+    const data = await r.json()
+    if (!data || !Array.isArray(data.ideas)) {
+      console.warn('[fetchIdeas] API 返回格式异常:', data)
+      return { ideas: [] }
+    }
+    return data
+  } catch (err) {
+    console.warn('[fetchIdeas] 网络请求失败:', err)
+    return { ideas: [] }
+  }
 }
 
 /** 消耗一条脑洞，触发后台异步 AI 补货 */
@@ -452,6 +464,46 @@ export function finalizeDraftBackend(sourceInspirationId?: string) {
   return post<{ ok: boolean }>(`${ARCHIVE_BASE}/finalize`, {
     source_inspiration_id: sourceInspirationId ?? '',
   })
+}
+
+/* ── 按章存取（百万字长篇核心） ──────────────────────────── */
+
+/** 获取所有章节的元数据列表（不含 content）。 */
+export async function fetchChapterMetaList(): Promise<{ chapters: Record<string, unknown>[] }> {
+  try {
+    const r = await fetch(`${ARCHIVE_BASE}/chapters`, {
+      headers: { 'X-Test-Passkey': getPasskey() },
+    })
+    if (!r.ok) return { chapters: [] }
+    const data = await r.json()
+    return data?.chapters ? data : { chapters: [] }
+  } catch {
+    return { chapters: [] }
+  }
+}
+
+/** 加载单章正文。 */
+export async function fetchChapterContent(chapterNumber: number): Promise<Record<string, unknown> | null> {
+  try {
+    const r = await fetch(`${ARCHIVE_BASE}/chapter/${chapterNumber}`, {
+      headers: { 'X-Test-Passkey': getPasskey() },
+    })
+    if (!r.ok) return null
+    const data = await r.json()
+    return data?.chapter ?? null
+  } catch {
+    return null
+  }
+}
+
+/** 保存单章正文到后端。 */
+export function saveChapterContent(chapterNumber: number, chapterData: unknown) {
+  return post<{ ok: boolean }>(`${ARCHIVE_BASE}/chapter/${chapterNumber}`, chapterData)
+}
+
+/** 删除单章正文。 */
+export function deleteChapterContent(chapterNumber: number) {
+  return post<{ ok: boolean }>(`${ARCHIVE_BASE}/chapter/${chapterNumber}`, {})
 }
 
 /* ── 书名重新生成 ───────────────────────── */
