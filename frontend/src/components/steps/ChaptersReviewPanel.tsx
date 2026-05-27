@@ -3,11 +3,16 @@
    毛玻璃 + 水平滑动卡片流 + 可展开查看全文
 
    响应式策略：
-   - PC 端 (md+)：右侧可折叠侧边栏
-   - 移动端 (<md)：底部 FAB 浮动按钮 + 全屏 Modal
+   - PC 端 (md+)：右侧可折叠侧边栏（水平滑动，不虚拟化）
+   - 移动端 (<md)：底部 FAB 浮动按钮 + 全屏 Modal（垂直虚拟滚动）
+
+   百万字优化：
+   - 移动端 Modal 内使用 @tanstack/react-virtual 虚拟滚动
+   - ChapterCard 按需加载正文（不预加载）
    ────────────────────────────────────────────── */
 
-import { useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
+import { useVirtualizer } from '@tanstack/react-virtual'
 import { useGenerationStore } from '../../stores/generationStore'
 import type { Chapter } from '../../types'
 
@@ -15,12 +20,14 @@ interface ChaptersReviewPanelProps {
   mobileInline?: boolean
 }
 
+const CARD_HEIGHT = 100 // 预估单卡片高度（px）
+
 export default function ChaptersReviewPanel({ mobileInline = false }: ChaptersReviewPanelProps) {
   const chapters = useGenerationStore((s) => s.chapters)
   const [collapsed, setCollapsed] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
 
-  /* ── 移动端内联模式：直接渲染内容（无 FAB / Modal） ── */
+  /* ── 移动端内联模式：虚拟化垂直列表 ── */
   if (mobileInline) {
     return (
       <>
@@ -38,11 +45,7 @@ export default function ChaptersReviewPanel({ mobileInline = false }: ChaptersRe
             <p className="mt-1">生成并保存后，可在此随时回顾</p>
           </div>
         ) : (
-          <div className="flex flex-col gap-3">
-            {chapters.map((ch) => (
-              <ChapterCard key={`${ch.chapter_number}-${ch.id ?? ch.title}`} chapter={ch} />
-            ))}
-          </div>
+          <VirtualChapterList chapters={chapters} />
         )}
       </>
     )
@@ -72,7 +75,7 @@ export default function ChaptersReviewPanel({ mobileInline = false }: ChaptersRe
         )}
       </button>
 
-      {/* ═══ 移动端：全屏 Modal ═══ */}
+      {/* ═══ 移动端：全屏 Modal（虚拟化） ═══ */}
       {mobileOpen && (
         <div className="md:hidden fixed inset-0 z-50 flex flex-col">
           {/* 遮罩 */}
@@ -104,8 +107,8 @@ export default function ChaptersReviewPanel({ mobileInline = false }: ChaptersRe
               </button>
             </div>
 
-            {/* 可滚动内容区 */}
-            <div className="flex-1 overflow-y-auto p-5">
+            {/* 可滚动内容区（虚拟化） */}
+            <div className="flex-1 overflow-hidden p-5">
               {chapters.length === 0 ? (
                 <div className="text-center py-16 text-gray-400 text-xs">
                   <p className="text-3xl mb-3">📭</p>
@@ -113,18 +116,14 @@ export default function ChaptersReviewPanel({ mobileInline = false }: ChaptersRe
                   <p className="mt-1">生成并保存后，可在此随时回顾</p>
                 </div>
               ) : (
-                <div className="flex flex-col gap-3">
-                  {chapters.map((ch) => (
-                    <ChapterCard key={`${ch.chapter_number}-${ch.id ?? ch.title}`} chapter={ch} />
-                  ))}
-                </div>
+                <VirtualChapterList chapters={chapters} />
               )}
             </div>
           </div>
         </div>
       )}
 
-      {/* ═══ PC 端：原有可折叠侧边栏 ═══ */}
+      {/* ═══ PC 端：原有可折叠侧边栏（水平滑动） ═══ */}
       <div
         className={`
           hidden md:block
@@ -193,6 +192,57 @@ export default function ChaptersReviewPanel({ mobileInline = false }: ChaptersRe
   )
 }
 
+/* ── 虚拟化垂直列表（移动端 300+ 章节流畅滚动） ── */
+
+function VirtualChapterList({ chapters }: { chapters: Chapter[] }) {
+  const parentRef = useRef<HTMLDivElement>(null)
+
+  const virtualizer = useVirtualizer({
+    count: chapters.length,
+    getScrollElement: () => parentRef.current,
+    estimateSize: () => CARD_HEIGHT,
+    overscan: 5,
+  })
+
+  const items = virtualizer.getVirtualItems()
+
+  return (
+    <div ref={parentRef} className="h-full overflow-auto">
+      <div
+        style={{
+          height: `${virtualizer.getTotalSize()}px`,
+          width: '100%',
+          position: 'relative',
+        }}
+      >
+        <div
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            width: '100%',
+            transform: `translateY(${items[0]?.start ?? 0}px)`,
+          }}
+        >
+          {items.map((virtualRow) => {
+            const ch = chapters[virtualRow.index]
+            return (
+              <div
+                key={`${ch.chapter_number}-${ch.id ?? ch.title}`}
+                data-index={virtualRow.index}
+                ref={virtualizer.measureElement}
+                className="pb-3"
+              >
+                <ChapterCard chapter={ch} />
+              </div>
+            )
+          })}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 /* ── 章节卡片（可展开查看正文，按需加载） ──────── */
 
 function ChapterCard({ chapter }: { chapter: Chapter }) {
@@ -200,7 +250,7 @@ function ChapterCard({ chapter }: { chapter: Chapter }) {
   const [loadedContent, setLoadedContent] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
 
-  const handleToggle = async () => {
+  const handleToggle = useCallback(async () => {
     if (expanded) {
       setExpanded(false)
       return
@@ -221,12 +271,12 @@ function ChapterCard({ chapter }: { chapter: Chapter }) {
     } finally {
       setLoading(false)
     }
-  }
+  }, [expanded, chapter.content, chapter.chapter_number, loadedContent])
 
   const displayContent = chapter.content || loadedContent || ''
 
   return (
-    <div className="bg-white/60 backdrop-blur-sm rounded-xl shadow-sm border border-white/70 hover:shadow-md transition-all shrink-0 w-64 snap-start">
+    <div className="bg-white/60 backdrop-blur-sm rounded-xl shadow-sm border border-white/70 hover:shadow-md transition-all w-full md:shrink-0 md:w-64 md:snap-start">
       {/* 点击展开/折叠 */}
       <button
         className="w-full text-left p-3 focus:outline-none"

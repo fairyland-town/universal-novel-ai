@@ -3,11 +3,15 @@
    毛玻璃 + 水平滑动卡片流 + 可展开编辑
 
    响应式策略：
-   - PC 端 (md+)：右侧可折叠侧边栏
-   - 移动端 (<md)：底部 FAB 浮动按钮 + 全屏 Modal
+   - PC 端 (md+)：右侧可折叠侧边栏（水平滑动）
+   - 移动端 (<md)：底部 FAB 浮动按钮 + 全屏 Modal（垂直虚拟滚动）
+
+   百万字优化：
+   - 移动端使用 @tanstack/react-virtual 虚拟滚动
    ────────────────────────────────────────────── */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useVirtualizer } from '@tanstack/react-virtual'
 import { useGenerationStore } from '../../stores/generationStore'
 import type { TimelineEntry } from '../../types'
 
@@ -15,6 +19,8 @@ interface TimelinePanelProps {
   locked?: boolean
   mobileInline?: boolean
 }
+
+const CARD_HEIGHT = 120 // 预估单卡片高度（px）
 
 export default function TimelinePanel({ locked = false, mobileInline = false }: TimelinePanelProps) {
   const { timeline, deduplicateTimeline } = useGenerationStore()
@@ -27,7 +33,7 @@ export default function TimelinePanel({ locked = false, mobileInline = false }: 
   const [collapsed, setCollapsed] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
 
-  /* ── 移动端内联模式：直接渲染内容（无 FAB / Modal） ── */
+  /* ── 移动端内联模式：虚拟化垂直列表 ── */
   if (mobileInline) {
     return (
       <>
@@ -45,11 +51,7 @@ export default function TimelinePanel({ locked = false, mobileInline = false }: 
             <p className="mt-1">生成章节并保存后，AI 会为你自动提取记忆</p>
           </div>
         ) : (
-          <div className="flex flex-col gap-3">
-            {timeline.map((entry, idx) => (
-              <TimelineCard key={`${entry.chapter_number}-${idx}`} entry={entry} index={idx} locked={locked} />
-            ))}
-          </div>
+          <VirtualTimelineList timeline={timeline} locked={locked} />
         )}
       </>
     )
@@ -79,7 +81,7 @@ export default function TimelinePanel({ locked = false, mobileInline = false }: 
         )}
       </button>
 
-      {/* ═══ 移动端：全屏 Modal ═══ */}
+      {/* ═══ 移动端：全屏 Modal（虚拟化） ═══ */}
       {mobileOpen && (
         <div className="md:hidden fixed inset-0 z-50 flex flex-col">
           {/* 遮罩 */}
@@ -111,8 +113,8 @@ export default function TimelinePanel({ locked = false, mobileInline = false }: 
               </button>
             </div>
 
-            {/* 可滚动内容区 */}
-            <div className="flex-1 overflow-y-auto p-5">
+            {/* 可滚动内容区（虚拟化） */}
+            <div className="flex-1 overflow-hidden p-5">
               {timeline.length === 0 ? (
                 <div className="text-center py-16 text-gray-400 text-xs">
                   <p className="text-3xl mb-3">📭</p>
@@ -120,23 +122,14 @@ export default function TimelinePanel({ locked = false, mobileInline = false }: 
                   <p className="mt-1">生成章节并保存后，AI 会为你自动提取记忆</p>
                 </div>
               ) : (
-                <div className="flex flex-col gap-3">
-                  {timeline.map((entry, idx) => (
-                    <TimelineCard
-                      key={`${entry.chapter_number}-${idx}`}
-                      entry={entry}
-                      index={idx}
-                      locked={locked}
-                    />
-                  ))}
-                </div>
+                <VirtualTimelineList timeline={timeline} locked={locked} />
               )}
             </div>
           </div>
         </div>
       )}
 
-      {/* ═══ PC 端：原有可折叠侧边栏 ═══ */}
+      {/* ═══ PC 端：原有可折叠侧边栏（水平滑动） ═══ */}
       <div
         className={`
           hidden md:block
@@ -217,6 +210,61 @@ export default function TimelinePanel({ locked = false, mobileInline = false }: 
   )
 }
 
+/* ── 虚拟化垂直列表（移动端 300+ 条时间线流畅滚动） ── */
+
+function VirtualTimelineList({ timeline, locked }: { timeline: TimelineEntry[]; locked?: boolean }) {
+  const parentRef = useRef<HTMLDivElement>(null)
+
+  const virtualizer = useVirtualizer({
+    count: timeline.length,
+    getScrollElement: () => parentRef.current,
+    estimateSize: () => CARD_HEIGHT,
+    overscan: 5,
+  })
+
+  const items = virtualizer.getVirtualItems()
+
+  return (
+    <div ref={parentRef} className="h-full overflow-auto">
+      <div
+        style={{
+          height: `${virtualizer.getTotalSize()}px`,
+          width: '100%',
+          position: 'relative',
+        }}
+      >
+        <div
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            width: '100%',
+            transform: `translateY(${items[0]?.start ?? 0}px)`,
+          }}
+        >
+          {items.map((virtualRow) => {
+            const entry = timeline[virtualRow.index]
+            return (
+              <div
+                key={`${entry.chapter_number}-${virtualRow.index}`}
+                data-index={virtualRow.index}
+                ref={virtualizer.measureElement}
+                className="pb-3"
+              >
+                <TimelineCard
+                  entry={entry}
+                  index={virtualRow.index}
+                  locked={locked}
+                />
+              </div>
+            )
+          })}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 /* ── 水平滑动记忆卡片（只露一部分 + 可展开编辑） ──────── */
 
 function TimelineCard({ entry, index, locked }: { entry: TimelineEntry; index: number; locked?: boolean }) {
@@ -254,7 +302,7 @@ function TimelineCard({ entry, index, locked }: { entry: TimelineEntry; index: n
   const statePreview = stateChanges && stateChanges.length > 18 ? stateChanges.slice(0, 18) + '…' : stateChanges
 
   return (
-    <div className="snap-start shrink-0">
+    <div className="snap-start shrink-0 w-full md:w-auto">
       {/* 卡片 */}
       <div
         className={`
@@ -263,8 +311,7 @@ function TimelineCard({ entry, index, locked }: { entry: TimelineEntry; index: n
           border border-white/70
           transition-all duration-200
           ${locked ? 'cursor-default opacity-80' : 'cursor-pointer hover:shadow-md hover:bg-white/80'}
-          ${expanded ? 'w-64' : 'w-44'}
-          md:${expanded ? 'w-64' : 'w-44'}
+          ${expanded ? 'w-full md:w-64' : 'w-full md:w-44'}
         `}
         onClick={handleCardClick}
       >
