@@ -9,6 +9,7 @@ from typing import AsyncGenerator
 
 from engine.llm_client import LLMClient, LLMClientError
 from engine.prompt_manager import PromptManager
+from engine.token_budget import TokenBudget
 from shared.schemas import (
     Act,
     Chapter,
@@ -597,11 +598,13 @@ class GenerationService:
 
         target_total_chapters: 预期完结章数，用于节奏控制指令注入。
         """
-        world_ctx = self._pm.build_world_context(world_setting)
-        chars_ctx = self._pm.build_characters_context(characters)
-        plot_ctx = self._pm.build_plot_context(plot_outline)
+        budget = TokenBudget()
+        world_ctx = self._pm.build_world_context(world_setting, budget=budget)
+        chars_ctx = self._pm.build_characters_context(characters, budget=budget)
+        plot_ctx = self._pm.build_plot_context(plot_outline, budget=budget)
         system_prompt = self._pm.build_chapter_outline_system_prompt(
-            style_profile, timeline, volume_summaries=volume_summaries, novel_summary=novel_summary
+            style_profile, timeline, volume_summaries=volume_summaries,
+            novel_summary=novel_summary, budget=budget,
         )
         user_prompt = self._pm.build_chapter_outline_user_prompt(
             world_ctx,
@@ -610,6 +613,7 @@ class GenerationService:
             previous_summary,
             chapter_number,
             target_total_chapters,
+            budget=budget,
         )
 
         try:
@@ -673,15 +677,17 @@ class GenerationService:
 
         AI 严格顺着每个小节深度扩写，强制卡死字数到 words_per_chapter 左右。
         """
-        world_ctx = self._pm.build_world_context(world_setting)
-        chars_ctx = self._pm.build_characters_context(characters)
-        plot_ctx = self._pm.build_plot_context(plot_outline)
+        budget = TokenBudget()
+        world_ctx = self._pm.build_world_context(world_setting, budget=budget)
+        chars_ctx = self._pm.build_characters_context(characters, budget=budget)
+        plot_ctx = self._pm.build_plot_context(plot_outline, budget=budget)
         system_prompt = self._pm.build_chapter_system_prompt(
             style_profile,
             timeline,
             temp_injection=temp_injection,
             volume_summaries=volume_summaries,
             novel_summary=novel_summary,
+            budget=budget,
         )
         user_prompt = self._pm.build_chapter_from_outline_user_prompt(
             world_ctx,
@@ -692,6 +698,7 @@ class GenerationService:
             chapter_outline,
             target_total_chapters,
             words_per_chapter,
+            budget=budget,
         )
 
         try:
@@ -751,15 +758,17 @@ class GenerationService:
         timeline: 历史时间线，注入 System Prompt 作为既定事实约束。
         target_total_chapters: 预期完结章数，注入节奏控制指令。
         """
-        world_ctx = self._pm.build_world_context(world_setting)
-        chars_ctx = self._pm.build_characters_context(characters)
-        plot_ctx = self._pm.build_plot_context(plot_outline)
+        budget = TokenBudget()
+        world_ctx = self._pm.build_world_context(world_setting, budget=budget)
+        chars_ctx = self._pm.build_characters_context(characters, budget=budget)
+        plot_ctx = self._pm.build_plot_context(plot_outline, budget=budget)
         system_prompt = self._pm.build_chapter_system_prompt(
             style_profile,
             timeline,
             temp_injection=temp_injection,
             volume_summaries=volume_summaries,
             novel_summary=novel_summary,
+            budget=budget,
         )
         user_prompt = self._pm.build_chapter_user_prompt(
             world_ctx,
@@ -768,6 +777,7 @@ class GenerationService:
             previous_summary,
             chapter_number,
             target_total_chapters,
+            budget=budget,
         )
 
         try:
@@ -974,15 +984,17 @@ class GenerationService:
         timeline: 历史时间线，注入 System Prompt 作为既定事实约束。
         target_total_chapters: 预期完结章数，注入节奏控制指令。
         """
-        world_ctx = self._pm.build_world_context(world_setting)
-        chars_ctx = self._pm.build_characters_context(characters)
-        plot_ctx = self._pm.build_plot_context(plot_outline)
+        budget = TokenBudget()
+        world_ctx = self._pm.build_world_context(world_setting, budget=budget)
+        chars_ctx = self._pm.build_characters_context(characters, budget=budget)
+        plot_ctx = self._pm.build_plot_context(plot_outline, budget=budget)
         system_prompt = self._pm.build_chapter_system_prompt(
             style_profile,
             timeline,
             temp_injection=temp_injection,
             volume_summaries=volume_summaries,
             novel_summary=novel_summary,
+            budget=budget,
         )
         user_prompt = self._pm.build_chapter_stream_user_prompt(
             world_ctx,
@@ -991,6 +1003,7 @@ class GenerationService:
             previous_summary,
             chapter_number,
             target_total_chapters,
+            budget=budget,
         )
 
         full_content = ""

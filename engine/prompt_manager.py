@@ -12,6 +12,7 @@ from shared.schemas import (
     VolumeSummary,
     WorldSetting,
 )
+from engine.token_budget import TokenBudget, estimate_tokens
 
 
 class PromptManager:
@@ -99,6 +100,7 @@ class PromptManager:
         timeline: list[TimelineEntry] | None,
         volume_summaries: list[VolumeSummary] | None = None,
         novel_summary: NovelSummary | None = None,
+        budget: TokenBudget | None = None,
     ) -> str:
         """构建分层记忆提示块 — 百万字长篇的核心上下文管理。
 
@@ -108,51 +110,66 @@ class PromptManager:
         3. 最近 10 章详细 timeline — 短期精确记忆
 
         若无卷级/全书摘要，降级为原有 timeline 模式。
+        若传入 budget，按优先级消费 token 预算（全书 > 卷级 > 章级）。
         """
         blocks: list[str] = []
 
-        # ── 全书级摘要 ──
+        # ── 全书级摘要（最高优先级） ──
         if novel_summary and novel_summary.summary:
-            blocks.append("【全书主线摘要】")
-            blocks.append(novel_summary.summary)
-            blocks.append("")
+            novel_block = f"【全书主线摘要】\n{novel_summary.summary}\n"
+            if budget:
+                novel_block = budget.consume_or_omit(novel_block, label="全书摘要")
+            if novel_block:
+                blocks.append(novel_block)
 
-        # ── 卷级摘要（最近 2 卷） ──
+        # ── 卷级摘要（最近 2 卷，中优先级） ──
         if volume_summaries:
             recent_volumes = volume_summaries[-2:]
             if recent_volumes:
-                blocks.append("【近期卷级剧情回顾】")
+                vol_lines: list[str] = []
+                vol_lines.append("【近期卷级剧情回顾】")
                 for vol in recent_volumes:
-                    blocks.append(f"── 第 {vol.volume_number} 卷：{vol.title}（第{vol.start_chapter}-{vol.end_chapter}章）──")
-                    blocks.append(vol.summary)
+                    vol_lines.append(f"── 第 {vol.volume_number} 卷：{vol.title}（第{vol.start_chapter}-{vol.end_chapter}章）──")
+                    vol_lines.append(vol.summary)
                     if vol.key_events:
-                        blocks.append(f"关键事件：{'；'.join(vol.key_events[:5])}")
-                    blocks.append("")
+                        vol_lines.append(f"关键事件：{'；'.join(vol.key_events[:5])}")
+                    vol_lines.append("")
+                vol_block = "\n".join(vol_lines)
+                if budget:
+                    vol_block = budget.consume_or_omit(vol_block, label="卷级摘要")
+                if vol_block:
+                    blocks.append(vol_block)
 
-        # ── 最近 10 章详细 timeline（短期精确记忆） ──
+        # ── 最近 10 章详细 timeline（短期精确记忆，最低优先级） ──
         if timeline:
             recent = timeline[-10:]
-            blocks.append(f"【最近动态与前情提要 (最近 {len(recent)} 章)】")
-            blocks.append("以下内容是最近章节中已经发生且不可更改的既定事实。")
-            blocks.append("你在撰写新章节时，必须严格对齐以下所有条目，绝对不允许与它们产生任何矛盾：")
-            blocks.append("")
+            tl_lines: list[str] = []
+            tl_lines.append(f"【最近动态与前情提要 (最近 {len(recent)} 章)】")
+            tl_lines.append("以下内容是最近章节中已经发生且不可更改的既定事实。")
+            tl_lines.append("你在撰写新章节时，必须严格对齐以下所有条目，绝对不允许与它们产生任何矛盾：")
+            tl_lines.append("")
 
             for entry in recent:
-                blocks.append(f"─── 第 {entry.chapter_number} 章 ───")
+                tl_lines.append(f"─── 第 {entry.chapter_number} 章 ───")
                 if entry.summary:
-                    blocks.append(f"剧情摘要：{entry.summary}")
+                    tl_lines.append(f"剧情摘要：{entry.summary}")
                 if entry.state_changes:
-                    blocks.append(f"关键状态变更：{entry.state_changes}")
-                blocks.append("")
+                    tl_lines.append(f"关键状态变更：{entry.state_changes}")
+                tl_lines.append("")
 
-            blocks.append("【约束指令】")
-            blocks.append("1. 上述所有条目均为已发生的「既定事实」，新章节的内容必须完全兼容这些事实。")
-            blocks.append("2. 角色境界、伤势、宝物持有、人际关系等状态必须与 timeline 中记录的一致。")
-            blocks.append(
+            tl_lines.append("【约束指令】")
+            tl_lines.append("1. 上述所有条目均为已发生的「既定事实」，新章节的内容必须完全兼容这些事实。")
+            tl_lines.append("2. 角色境界、伤势、宝物持有、人际关系等状态必须与 timeline 中记录的一致。")
+            tl_lines.append(
                 "3. 如果新章节需要推进某个角色的变化（如突破、死亡），请在后续新章节中合理描写，"
                 "但不得推翻 timeline 中已记录的状态。"
             )
-            blocks.append("")
+            tl_lines.append("")
+            tl_block = "\n".join(tl_lines)
+            if budget:
+                tl_block = budget.consume_or_omit(tl_block, label="章节时间线")
+            if tl_block:
+                blocks.append(tl_block)
 
         return "\n".join(blocks)
 
@@ -213,8 +230,15 @@ class PromptManager:
         return "\n".join(blocks)
 
     @staticmethod
-    def build_world_context(world: WorldSetting, max_len: int = 800) -> str:
-        """将 WorldSetting 压缩为紧凑的上下文文本（跳过 id/version/时间戳）。"""
+    def build_world_context(
+        world: WorldSetting,
+        max_len: int = 800,
+        budget: TokenBudget | None = None,
+    ) -> str:
+        """将 WorldSetting 压缩为紧凑的上下文文本（跳过 id/version/时间戳）。
+
+        若传入 budget，使用 TokenBudget 感知的消费逻辑替代简单截断。
+        """
         parts: list[str] = []
         parts.append(f"世界名称：{world.name}")
         if world.power_system:
@@ -233,11 +257,20 @@ class PromptManager:
             parts.append(f"世界基调：{world.world_tone}")
 
         result = "\n".join(parts)
+        if budget:
+            return budget.consume_or_omit(result[:max_len], label="世界观")
         return result[:max_len]
 
     @staticmethod
-    def build_characters_context(characters: list[Character], max_len: int = 1500) -> str:
-        """将多个角色压缩为结构清晰的文本（分隔线区隔，防止 AI 混淆）。"""
+    def build_characters_context(
+        characters: list[Character],
+        max_len: int = 1500,
+        budget: TokenBudget | None = None,
+    ) -> str:
+        """将多个角色压缩为结构清晰的文本（分隔线区隔，防止 AI 混淆）。
+
+        若传入 budget，使用 TokenBudget 感知的消费逻辑替代简单截断。
+        """
         blocks: list[str] = []
         for i, ch in enumerate(characters, start=1):
             lines: list[str] = []
@@ -261,11 +294,20 @@ class PromptManager:
             blocks.append("\n".join(lines))
 
         result = "\n\n".join(blocks)
+        if budget:
+            return budget.consume_or_omit(result[:max_len], label="角色表")
         return result[:max_len]
 
     @staticmethod
-    def build_plot_context(plot: PlotOutline, max_len: int = 600) -> str:
-        """将 PlotOutline 压缩为剧情上下文（跳过 id/main_characters/version/时间戳）。"""
+    def build_plot_context(
+        plot: PlotOutline,
+        max_len: int = 600,
+        budget: TokenBudget | None = None,
+    ) -> str:
+        """将 PlotOutline 压缩为剧情上下文（跳过 id/main_characters/version/时间戳）。
+
+        若传入 budget，使用 TokenBudget 感知的消费逻辑替代简单截断。
+        """
         parts: list[str] = []
         if plot.core_conflict:
             parts.append(f"核心冲突：{plot.core_conflict[:200]}")
@@ -277,6 +319,8 @@ class PromptManager:
             parts.append(f"叙事视角：{plot.narrative_perspective}")
 
         result = "\n".join(parts)
+        if budget:
+            return budget.consume_or_omit(result[:max_len], label="剧情大纲")
         return result[:max_len]
 
     # ------------------------------------------------------------------
@@ -489,6 +533,7 @@ class PromptManager:
         timeline: list[TimelineEntry] | None = None,
         volume_summaries: list[VolumeSummary] | None = None,
         novel_summary: NovelSummary | None = None,
+        budget: TokenBudget | None = None,
     ) -> str:
         """章内细纲生成的 System Prompt。
 
@@ -503,7 +548,7 @@ class PromptManager:
         if style_block:
             prompt += f"\n\n{style_block}"
         memory_block = PromptManager._build_hierarchical_memory_block(
-            timeline, volume_summaries, novel_summary
+            timeline, volume_summaries, novel_summary, budget=budget
         )
         if memory_block:
             prompt += f"\n\n{memory_block}"
@@ -517,6 +562,7 @@ class PromptManager:
         previous_summary: str,
         chapter_number: int,
         target_total_chapters: int | None = None,
+        budget: TokenBudget | None = None,
     ) -> str:
         """章内细纲生成的 User Prompt。
 
@@ -533,7 +579,11 @@ class PromptManager:
             f"【当前剧情节点】\n{plot_context}",
         ]
         if previous_summary:
-            lines.append(f"【前文概要】\n{previous_summary}")
+            prev_block = f"【前文概要】\n{previous_summary}"
+            if budget:
+                prev_block = budget.consume_or_omit(prev_block, label="前文概要")
+            if prev_block:
+                lines.append(prev_block)
         lines.append(pacing_block)
         lines.append(
             f"请根据以上上下文，为第 {chapter_number} 章设计 3~4 个细分情节小节。\n\n"
@@ -580,6 +630,7 @@ class PromptManager:
         temp_injection: str | None = None,
         volume_summaries: list[VolumeSummary] | None = None,
         novel_summary: NovelSummary | None = None,
+        budget: TokenBudget | None = None,
     ) -> str:
         """章节生成的 System Prompt。
 
@@ -598,7 +649,7 @@ class PromptManager:
         if style_block:
             prompt += f"\n\n{style_block}"
         memory_block = PromptManager._build_hierarchical_memory_block(
-            timeline, volume_summaries, novel_summary
+            timeline, volume_summaries, novel_summary, budget=budget
         )
         if memory_block:
             prompt += f"\n\n{memory_block}"
@@ -622,6 +673,7 @@ class PromptManager:
         previous_summary: str,
         chapter_number: int,
         target_total_chapters: int | None = None,
+        budget: TokenBudget | None = None,
     ) -> str:
         """章节生成的 User Prompt — 融合世界、角色、剧情节点和前文（非流式使用）。
 
@@ -637,7 +689,11 @@ class PromptManager:
             f"【当前剧情节点】\n{plot_context}",
         ]
         if previous_summary:
-            lines.append(f"【前文概要】\n{previous_summary}")
+            prev_block = f"【前文概要】\n{previous_summary}"
+            if budget:
+                prev_block = budget.consume_or_omit(prev_block, label="前文概要")
+            if prev_block:
+                lines.append(prev_block)
         lines.append(pacing_block)
         lines.append(
             f"请根据以上上下文，撰写第 {chapter_number} 章的内容。\n"
@@ -657,6 +713,7 @@ class PromptManager:
         chapter_outline: ChapterOutline,
         target_total_chapters: int | None = None,
         words_per_chapter: int = 3000,
+        budget: TokenBudget | None = None,
     ) -> str:
         """基于章内细纲扩写正文的 User Prompt。
 
@@ -684,7 +741,11 @@ class PromptManager:
             f"【当前剧情节点】\n{plot_context}",
         ]
         if previous_summary:
-            lines.append(f"【前文概要】\n{previous_summary}")
+            prev_block = f"【前文概要】\n{previous_summary}"
+            if budget:
+                prev_block = budget.consume_or_omit(prev_block, label="前文概要")
+            if prev_block:
+                lines.append(prev_block)
         lines.append(pacing_block)
         lines.append(outline_block)
         lines.append(
@@ -1041,6 +1102,7 @@ class PromptManager:
         previous_summary: str,
         chapter_number: int,
         target_total_chapters: int | None = None,
+        budget: TokenBudget | None = None,
     ) -> str:
         """章节生成的 User Prompt — 流式版本，LLM 直接输出纯文本，不要求 JSON。
 
@@ -1056,7 +1118,11 @@ class PromptManager:
             f"【当前剧情节点】\n{plot_context}",
         ]
         if previous_summary:
-            lines.append(f"【前文概要】\n{previous_summary}")
+            prev_block = f"【前文概要】\n{previous_summary}"
+            if budget:
+                prev_block = budget.consume_or_omit(prev_block, label="前文概要")
+            if prev_block:
+                lines.append(prev_block)
         lines.append(pacing_block)
         lines.append(
             f"请根据以上上下文，撰写第 {chapter_number} 章的小说正文内容。\n\n"
