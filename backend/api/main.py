@@ -14,6 +14,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from api.routes.archive import router as archive_router
+from api.routes.config import router as config_router
 from api.routes.generation import router as generation_router
 from api.routes.inspirations import router as inspirations_router
 from api.routes.style import router as style_router
@@ -37,6 +38,7 @@ app.add_middleware(
 )
 
 app.include_router(archive_router)
+app.include_router(config_router)
 app.include_router(generation_router)
 app.include_router(inspirations_router)
 app.include_router(style_router)

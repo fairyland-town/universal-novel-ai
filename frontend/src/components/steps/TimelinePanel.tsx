@@ -40,12 +40,12 @@ export default function TimelinePanel({ locked = false, mobileInline = false }: 
         <div className="flex items-center gap-2 mb-4">
           <span className="text-lg">🧠</span>
           <div>
-            <h3 className="font-semibold text-sm text-gray-800">剧情时间线</h3>
-            <p className="text-[10px] text-gray-500">全局记忆库 · {timeline.length} 条记录</p>
+            <h3 className="font-semibold text-sm text-gray-800 dark:text-white">剧情时间线</h3>
+            <p className="text-[10px] text-gray-500 dark:text-[#98989D]">全局记忆库 · {timeline.length} 条记录</p>
           </div>
         </div>
         {timeline.length === 0 ? (
-          <div className="text-center py-10 text-gray-400 text-xs">
+          <div className="text-center py-10 text-gray-400 dark:text-[#98989D]/70 text-xs">
             <p className="text-2xl mb-2">📭</p>
             <p>暂无记忆</p>
             <p className="mt-1">生成章节并保存后，AI 会为你自动提取记忆</p>
@@ -90,24 +90,24 @@ export default function TimelinePanel({ locked = false, mobileInline = false }: 
             onClick={() => setMobileOpen(false)}
           />
           {/* 内容面板 */}
-          <div className="relative mt-auto bg-white rounded-t-2xl max-h-[85vh] flex flex-col shadow-2xl">
+          <div className="relative mt-auto bg-white dark:bg-[#2C2C2E] rounded-t-2xl max-h-[85vh] flex flex-col shadow-2xl">
             {/* 拖拽条 */}
             <div className="flex justify-center py-3">
-              <div className="w-10 h-1 rounded-full bg-gray-300" />
+              <div className="w-10 h-1 rounded-full bg-gray-300 dark:bg-white/[0.15]" />
             </div>
 
             {/* 标题栏 */}
-            <div className="flex items-center justify-between px-5 pb-3 border-b border-gray-100">
+            <div className="flex items-center justify-between px-5 pb-3 border-b border-gray-100 dark:border-white/[0.06]">
               <div className="flex items-center gap-2">
                 <span className="text-lg">🧠</span>
                 <div>
-                  <h3 className="font-semibold text-sm text-gray-800">剧情时间线</h3>
-                  <p className="text-[10px] text-gray-500">全局记忆库 · {timeline.length} 条记录</p>
+                  <h3 className="font-semibold text-sm text-gray-800 dark:text-white">剧情时间线</h3>
+                  <p className="text-[10px] text-gray-500 dark:text-[#98989D]">全局记忆库 · {timeline.length} 条记录</p>
                 </div>
               </div>
               <button
                 onClick={() => setMobileOpen(false)}
-                className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center text-gray-500 hover:bg-gray-200"
+                className="w-8 h-8 rounded-full bg-gray-100 dark:bg-white/[0.06] flex items-center justify-center text-gray-500 dark:text-[#98989D] hover:bg-gray-200 dark:bg-white/[0.08]"
               >
                 ✕
               </button>
@@ -116,7 +116,7 @@ export default function TimelinePanel({ locked = false, mobileInline = false }: 
             {/* 可滚动内容区（虚拟化） */}
             <div className="flex-1 overflow-hidden p-5">
               {timeline.length === 0 ? (
-                <div className="text-center py-16 text-gray-400 text-xs">
+                <div className="text-center py-16 text-gray-400 dark:text-[#98989D]/70 text-xs">
                   <p className="text-3xl mb-3">📭</p>
                   <p>暂无记忆</p>
                   <p className="mt-1">生成章节并保存后，AI 会为你自动提取记忆</p>
@@ -143,9 +143,9 @@ export default function TimelinePanel({ locked = false, mobileInline = false }: 
           className="
             absolute -left-3 top-6 z-10
             w-6 h-6 rounded-full
-            bg-white/80 backdrop-blur border border-gray-200
+            bg-white dark:bg-[#2C2C2E]/80 backdrop-blur border border-gray-200
             flex items-center justify-center
-            text-xs text-gray-500 hover:text-gray-800
+            text-xs text-gray-500 dark:text-[#98989D] hover:text-gray-800
             shadow-sm hover:shadow-md
             transition-all
           "
@@ -158,7 +158,7 @@ export default function TimelinePanel({ locked = false, mobileInline = false }: 
         <div
           className={`
             h-full rounded-2xl
-            bg-white/40 backdrop-blur-xl
+            bg-white dark:bg-[#2C2C2E]/40 backdrop-blur-xl
             border border-white/50 shadow-lg
             transition-all duration-300
             ${collapsed ? 'opacity-0 pointer-events-none p-0 overflow-hidden' : 'opacity-100 p-4'}
@@ -170,13 +170,13 @@ export default function TimelinePanel({ locked = false, mobileInline = false }: 
               <div className="flex items-center gap-2 mb-4">
                 <span className="text-lg">🧠</span>
                 <div>
-                  <h3 className="font-semibold text-sm text-gray-800">剧情时间线</h3>
-                  <p className="text-[10px] text-gray-500 leading-tight">全局记忆库 · {timeline.length} 条记录</p>
+                  <h3 className="font-semibold text-sm text-gray-800 dark:text-white">剧情时间线</h3>
+                  <p className="text-[10px] text-gray-500 dark:text-[#98989D] leading-tight">全局记忆库 · {timeline.length} 条记录</p>
                 </div>
               </div>
 
               {timeline.length === 0 ? (
-                <div className="text-center py-10 text-gray-400 text-xs">
+                <div className="text-center py-10 text-gray-400 dark:text-[#98989D]/70 text-xs">
                   <p className="text-2xl mb-2">📭</p>
                   <p>暂无记忆</p>
                   <p className="mt-1">生成章节并保存后，</p>
@@ -198,7 +198,7 @@ export default function TimelinePanel({ locked = false, mobileInline = false }: 
 
               {/* 底部说明 */}
               {timeline.length > 0 && (
-                <p className="mt-4 text-[10px] text-gray-500 text-center leading-relaxed">
+                <p className="mt-4 text-[10px] text-gray-500 dark:text-[#98989D] text-center leading-relaxed">
                   左右滑动浏览 · 点击卡片可展开查看完整记忆
                 </p>
               )}
@@ -306,11 +306,11 @@ function TimelineCard({ entry, index, locked }: { entry: TimelineEntry; index: n
       {/* 卡片 */}
       <div
         className={`
-          bg-white/60 backdrop-blur-sm
+          bg-white dark:bg-[#2C2C2E]/60 backdrop-blur-sm
           rounded-xl shadow-sm
           border border-white/70
           transition-all duration-200
-          ${locked ? 'cursor-default opacity-80' : 'cursor-pointer hover:shadow-md hover:bg-white/80'}
+          ${locked ? 'cursor-default opacity-80' : 'cursor-pointer hover:shadow-md hover:bg-white dark:bg-[#2C2C2E]/80'}
           ${expanded ? 'w-full md:w-64' : 'w-full md:w-44'}
         `}
         onClick={handleCardClick}
@@ -319,19 +319,19 @@ function TimelineCard({ entry, index, locked }: { entry: TimelineEntry; index: n
         <div className="p-3">
           {/* 章节号 + 序号 */}
           <div className="flex items-center justify-between mb-1.5">
-            <span className="text-[10px] font-bold text-indigo-500 bg-indigo-50 px-2 py-0.5 rounded-full">
+            <span className="text-[10px] font-bold text-indigo-500 bg-indigo-50 dark:bg-[#0A84FF]/[0.08] px-2 py-0.5 rounded-full">
               第 {entry.chapter_number} 章
             </span>
-            <span className="text-[9px] text-gray-500">
+            <span className="text-[9px] text-gray-500 dark:text-[#98989D]">
               #{index + 1}
             </span>
           </div>
 
           {/* 剧情摘要（只露一部分） */}
           <div className="mb-1">
-            <span className="text-[10px] font-medium text-gray-500 block mb-0.5">📝 摘要</span>
-            <p className="text-xs text-gray-700 leading-relaxed line-clamp-2">
-              {summaryPreview || <span className="text-gray-400 italic">暂无</span>}
+            <span className="text-[10px] font-medium text-gray-500 dark:text-[#98989D] block mb-0.5">📝 摘要</span>
+            <p className="text-xs text-gray-700 dark:text-white/80 leading-relaxed line-clamp-2">
+              {summaryPreview || <span className="text-gray-400 dark:text-[#98989D]/70 italic">暂无</span>}
             </p>
           </div>
 
@@ -346,7 +346,7 @@ function TimelineCard({ entry, index, locked }: { entry: TimelineEntry; index: n
           )}
 
           {/* 展开/折叠指示 */}
-          <p className="text-[9px] text-gray-500 mt-1.5">
+          <p className="text-[9px] text-gray-500 dark:text-[#98989D] mt-1.5">
             {expanded ? '▲ 收起' : '▼ 点击展开全文'}
           </p>
         </div>
@@ -356,10 +356,10 @@ function TimelineCard({ entry, index, locked }: { entry: TimelineEntry; index: n
           <div className="px-3 pb-3 border-t border-white/60 pt-2">
             {/* 剧情摘要完整版 */}
             <div className="mb-2">
-              <span className="text-[10px] font-medium text-gray-500 block mb-0.5">📝 剧情摘要</span>
+              <span className="text-[10px] font-medium text-gray-500 dark:text-[#98989D] block mb-0.5">📝 剧情摘要</span>
               {editing ? (
                 <textarea
-                  className="w-full text-xs border border-indigo-200 rounded-lg p-1.5 bg-white/80 focus:ring-2 focus:ring-indigo-300 focus:outline-none resize-none"
+                  className="w-full text-xs border border-indigo-200 dark:border-[#0A84FF]/[0.2] rounded-lg p-1.5 bg-white dark:bg-[#2C2C2E]/80 focus:ring-2 focus:ring-indigo-300 focus:outline-none resize-none"
                   rows={3}
                   value={summary}
                   onChange={(e) => setSummary(e.target.value)}
@@ -367,8 +367,8 @@ function TimelineCard({ entry, index, locked }: { entry: TimelineEntry; index: n
                   autoFocus
                 />
               ) : (
-                <p className="text-xs text-gray-700 leading-relaxed whitespace-pre-wrap">
-                  {summary || <span className="text-gray-400 italic">暂无摘要</span>}
+                <p className="text-xs text-gray-700 dark:text-white/80 leading-relaxed whitespace-pre-wrap">
+                  {summary || <span className="text-gray-400 dark:text-[#98989D]/70 italic">暂无摘要</span>}
                 </p>
               )}
             </div>
@@ -379,7 +379,7 @@ function TimelineCard({ entry, index, locked }: { entry: TimelineEntry; index: n
                 <span className="text-[10px] font-medium text-amber-500 block mb-0.5">⚡ 状态变更</span>
                 {editing ? (
                   <textarea
-                    className="w-full text-xs border border-amber-200 rounded-lg p-1.5 bg-white/80 focus:ring-2 focus:ring-amber-300 focus:outline-none resize-none"
+                    className="w-full text-xs border border-amber-200 dark:border-[#FF9500]/[0.2] rounded-lg p-1.5 bg-white dark:bg-[#2C2C2E]/80 focus:ring-2 focus:ring-amber-300 focus:outline-none resize-none"
                     rows={2}
                     value={stateChanges}
                     onChange={(e) => setStateChanges(e.target.value)}
@@ -401,7 +401,7 @@ function TimelineCard({ entry, index, locked }: { entry: TimelineEntry; index: n
                   ✅ 保存
                 </button>
                 <button
-                  className="flex-1 text-xs bg-gray-200 text-gray-600 rounded-lg py-1 hover:bg-gray-300 transition-colors"
+                  className="flex-1 text-xs bg-gray-200 dark:bg-white/[0.08] text-gray-600 dark:text-white/70 rounded-lg py-1 hover:bg-gray-300 dark:bg-white/[0.15] transition-colors"
                   onClick={() => {
                     setSummary(entry.summary)
                     setStateChanges(entry.state_changes)

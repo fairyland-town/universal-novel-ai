@@ -34,12 +34,12 @@ export default function ChaptersReviewPanel({ mobileInline = false }: ChaptersRe
         <div className="flex items-center gap-2 mb-4">
           <span className="text-lg">📚</span>
           <div>
-            <h3 className="font-semibold text-sm text-gray-800">已生成章节</h3>
-            <p className="text-[10px] text-gray-400">共 {chapters.length} 章</p>
+            <h3 className="font-semibold text-sm text-gray-800 dark:text-white">已生成章节</h3>
+            <p className="text-[10px] text-gray-400 dark:text-[#98989D]/70">共 {chapters.length} 章</p>
           </div>
         </div>
         {chapters.length === 0 ? (
-          <div className="text-center py-10 text-gray-400 text-xs">
+          <div className="text-center py-10 text-gray-400 dark:text-[#98989D]/70 text-xs">
             <p className="text-2xl mb-2">📭</p>
             <p>暂无已保存章节</p>
             <p className="mt-1">生成并保存后，可在此随时回顾</p>
@@ -84,24 +84,24 @@ export default function ChaptersReviewPanel({ mobileInline = false }: ChaptersRe
             onClick={() => setMobileOpen(false)}
           />
           {/* 内容面板 */}
-          <div className="relative mt-auto bg-white rounded-t-2xl max-h-[85vh] flex flex-col shadow-2xl">
+          <div className="relative mt-auto bg-white dark:bg-[#2C2C2E] rounded-t-2xl max-h-[85vh] flex flex-col shadow-2xl">
             {/* 拖拽条 */}
             <div className="flex justify-center py-3">
-              <div className="w-10 h-1 rounded-full bg-gray-300" />
+              <div className="w-10 h-1 rounded-full bg-gray-300 dark:bg-white/[0.15]" />
             </div>
 
             {/* 标题栏 */}
-            <div className="flex items-center justify-between px-5 pb-3 border-b border-gray-100">
+            <div className="flex items-center justify-between px-5 pb-3 border-b border-gray-100 dark:border-white/[0.06]">
               <div className="flex items-center gap-2">
                 <span className="text-lg">📚</span>
                 <div>
-                  <h3 className="font-semibold text-sm text-gray-800">已生成章节</h3>
-                  <p className="text-[10px] text-gray-500">共 {chapters.length} 章</p>
+                  <h3 className="font-semibold text-sm text-gray-800 dark:text-white">已生成章节</h3>
+                  <p className="text-[10px] text-gray-500 dark:text-[#98989D]">共 {chapters.length} 章</p>
                 </div>
               </div>
               <button
                 onClick={() => setMobileOpen(false)}
-                className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center text-gray-500 hover:bg-gray-200"
+                className="w-8 h-8 rounded-full bg-gray-100 dark:bg-white/[0.06] flex items-center justify-center text-gray-500 dark:text-[#98989D] hover:bg-gray-200 dark:bg-white/[0.08]"
               >
                 ✕
               </button>
@@ -110,7 +110,7 @@ export default function ChaptersReviewPanel({ mobileInline = false }: ChaptersRe
             {/* 可滚动内容区（虚拟化） */}
             <div className="flex-1 overflow-hidden p-5">
               {chapters.length === 0 ? (
-                <div className="text-center py-16 text-gray-400 text-xs">
+                <div className="text-center py-16 text-gray-400 dark:text-[#98989D]/70 text-xs">
                   <p className="text-3xl mb-3">📭</p>
                   <p>暂无已保存章节</p>
                   <p className="mt-1">生成并保存后，可在此随时回顾</p>
@@ -137,9 +137,9 @@ export default function ChaptersReviewPanel({ mobileInline = false }: ChaptersRe
           className="
             absolute -left-3 top-6 z-10
             w-6 h-6 rounded-full
-            bg-white/80 backdrop-blur border border-gray-200
+            bg-white dark:bg-[#2C2C2E]/80 backdrop-blur border border-gray-200
             flex items-center justify-center
-            text-xs text-gray-500 hover:text-gray-800
+            text-xs text-gray-500 dark:text-[#98989D] hover:text-gray-800
             shadow-sm hover:shadow-md
             transition-all
           "
@@ -152,7 +152,7 @@ export default function ChaptersReviewPanel({ mobileInline = false }: ChaptersRe
         <div
           className={`
             h-full overflow-y-auto rounded-2xl
-            bg-white/40 backdrop-blur-xl
+            bg-white dark:bg-[#2C2C2E]/40 backdrop-blur-xl
             border border-white/50 shadow-lg
             transition-all duration-300
             ${collapsed ? 'opacity-0 pointer-events-none p-0' : 'opacity-100 p-4'}
@@ -164,13 +164,13 @@ export default function ChaptersReviewPanel({ mobileInline = false }: ChaptersRe
               <div className="flex items-center gap-2 mb-4">
                 <span className="text-lg">📚</span>
                 <div>
-                  <h3 className="font-semibold text-sm text-gray-800">已生成章节</h3>
-                  <p className="text-[10px] text-gray-400 leading-tight">共 {chapters.length} 章</p>
+                  <h3 className="font-semibold text-sm text-gray-800 dark:text-white">已生成章节</h3>
+                  <p className="text-[10px] text-gray-400 dark:text-[#98989D]/70 leading-tight">共 {chapters.length} 章</p>
                 </div>
               </div>
 
               {chapters.length === 0 ? (
-                <div className="text-center py-10 text-gray-400 text-xs">
+                <div className="text-center py-10 text-gray-400 dark:text-[#98989D]/70 text-xs">
                   <p className="text-2xl mb-2">📭</p>
                   <p>暂无已保存章节</p>
                   <p className="mt-1">生成并保存后，</p>
@@ -276,7 +276,7 @@ function ChapterCard({ chapter }: { chapter: Chapter }) {
   const displayContent = chapter.content || loadedContent || ''
 
   return (
-    <div className="bg-white/60 backdrop-blur-sm rounded-xl shadow-sm border border-white/70 hover:shadow-md transition-all w-full md:shrink-0 md:w-64 md:snap-start">
+    <div className="bg-white dark:bg-[#2C2C2E]/60 backdrop-blur-sm rounded-xl shadow-sm border border-white/70 hover:shadow-md transition-all w-full md:shrink-0 md:w-64 md:snap-start">
       {/* 点击展开/折叠 */}
       <button
         className="w-full text-left p-3 focus:outline-none"
@@ -284,17 +284,17 @@ function ChapterCard({ chapter }: { chapter: Chapter }) {
       >
         {/* 章序号 + 标题 */}
         <div className="flex items-start justify-between gap-2">
-          <span className="text-[10px] font-bold text-indigo-500 bg-indigo-50 px-2 py-0.5 rounded-full shrink-0 mt-0.5">
+          <span className="text-[10px] font-bold text-indigo-500 bg-indigo-50 dark:bg-[#0A84FF]/[0.08] px-2 py-0.5 rounded-full shrink-0 mt-0.5">
             第 {chapter.chapter_number} 章
           </span>
-          <span className="text-[9px] text-gray-300 shrink-0">
+          <span className="text-[9px] text-gray-300 dark:text-white/30 shrink-0">
             {chapter.word_count || 0} 字
           </span>
         </div>
-        <p className="text-xs font-semibold text-gray-700 mt-1 leading-relaxed line-clamp-1">
+        <p className="text-xs font-semibold text-gray-700 dark:text-white/80 mt-1 leading-relaxed line-clamp-1">
           {chapter.title || `第 ${chapter.chapter_number} 章`}
         </p>
-        <p className="text-[10px] text-gray-400 mt-1">
+        <p className="text-[10px] text-gray-400 dark:text-[#98989D]/70 mt-1">
           {expanded ? '▲ 收起' : '▼ 点击查看全文'}
         </p>
       </button>
@@ -302,12 +302,12 @@ function ChapterCard({ chapter }: { chapter: Chapter }) {
       {/* 展开后的正文 */}
       {expanded && (
         <div className="px-3 pb-3">
-          <div className="bg-white/80 rounded-lg p-3 border border-gray-100 max-h-80 overflow-y-auto">
+          <div className="bg-white dark:bg-[#2C2C2E]/80 rounded-lg p-3 border border-gray-100 dark:border-white/[0.06] max-h-80 overflow-y-auto">
             {loading ? (
-              <p className="text-xs text-gray-400 italic">加载中...</p>
+              <p className="text-xs text-gray-400 dark:text-[#98989D]/70 italic">加载中...</p>
             ) : (
-              <p className="text-xs text-gray-700 leading-relaxed whitespace-pre-wrap">
-                {displayContent || <span className="text-gray-300 italic">暂无正文</span>}
+              <p className="text-xs text-gray-700 dark:text-white/80 leading-relaxed whitespace-pre-wrap">
+                {displayContent || <span className="text-gray-300 dark:text-white/30 italic">暂无正文</span>}
               </p>
             )}
           </div>

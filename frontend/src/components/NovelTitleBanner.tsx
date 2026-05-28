@@ -66,12 +66,12 @@ export default function NovelTitleBanner() {
   }
 
   return (
-    <div className="mb-5 bg-gradient-to-r from-yellow-50 to-orange-50 border border-yellow-200 rounded-xl p-3 flex items-center gap-3">
+    <div className="mb-5 bg-gradient-to-r from-yellow-50 to-orange-50 dark:from-[#FF9500]/[0.08] dark:to-[#FF2D55]/[0.06] border border-yellow-200 dark:border-[#FF9500]/20 rounded-xl p-3 flex items-center gap-3">
       <span className="text-2xl shrink-0">📖</span>
       {editing ? (
         <div className="flex-1 flex items-center gap-2">
           <input
-            className="flex-1 border border-yellow-300 rounded-lg px-3 py-1.5 text-sm font-bold text-gray-800 focus:ring-2 focus:ring-yellow-400 focus:outline-none bg-white"
+            className="flex-1 border border-yellow-300 rounded-lg px-3 py-1.5 text-sm font-bold text-gray-800 dark:text-white focus:ring-2 focus:ring-yellow-400 focus:outline-none bg-white dark:bg-[#2C2C2E]"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
@@ -88,7 +88,7 @@ export default function NovelTitleBanner() {
           </button>
           <button
             onClick={handleCancel}
-            className="text-gray-400 hover:text-gray-600 text-xs px-2 transition-colors"
+            className="text-gray-400 dark:text-[#98989D]/70 hover:text-gray-600 dark:text-white/70 text-xs px-2 transition-colors"
           >
             取消
           </button>
@@ -96,7 +96,7 @@ export default function NovelTitleBanner() {
       ) : (
         <>
           <span className="text-lg text-yellow-700 font-bold shrink-0">书名：</span>
-          <span className="text-xl font-bold text-gray-800 flex-1 break-all">
+          <span className="text-xl font-bold text-gray-800 dark:text-white flex-1 break-all">
             {novel_title}
           </span>
           <button

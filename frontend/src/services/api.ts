@@ -11,8 +11,9 @@ import type {
   TimelineEntry,
   WorldSetting,
 } from '../types'
+import { getApiBase } from '../lib/tauri'
 
-const API_BASE = ''
+const API_BASE = getApiBase()
 const BASE = `${API_BASE}/api/generate`
 
 /* ── 通行证（Passkey）初始化 ────────────────── */
@@ -80,6 +81,13 @@ function getPasskey(): string {
   return localStorage.getItem(PASSKEY_STORAGE_KEY) ?? ''
 }
 
+/** 将通行证编码为 ISO-8859-1 安全的 header 值（解决中文用户名导致 fetch 报错） */
+function getPasskeyHeader(): string {
+  const pk = getPasskey()
+  // encodeURIComponent 将非 ASCII 字符编码为 %XX，纯 ASCII 字符不变
+  return encodeURIComponent(pk)
+}
+
 /**
  * 深度清洗所有字符串字段中的 ```json / ``` 标记——
  * 后端 _parse_json 降级时可能把包含代码块标记的原始 LLM 文本塞入字符串字段。
@@ -109,7 +117,7 @@ async function post<T>(url: string, body: unknown): Promise<T> {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'X-Test-Passkey': getPasskey(),
+      'X-Test-Passkey': getPasskeyHeader(),
     },
     body: JSON.stringify(body),
   })
@@ -126,7 +134,7 @@ async function patch<T>(url: string, body: unknown): Promise<T> {
     method: 'PATCH',
     headers: {
       'Content-Type': 'application/json',
-      'X-Test-Passkey': getPasskey(),
+      'X-Test-Passkey': getPasskeyHeader(),
     },
     body: JSON.stringify(body),
   })
@@ -367,7 +375,7 @@ export interface IdeaItemData {
 export async function fetchIdeas(): Promise<{ ideas: IdeaItemData[] }> {
   try {
     const r = await fetch(INSPIRATIONS_BASE + '/ideas', {
-      headers: { 'X-Test-Passkey': getPasskey() },
+      headers: { 'X-Test-Passkey': getPasskeyHeader() },
     })
     if (!r.ok) {
       console.warn('[fetchIdeas] API 返回非 200:', r.status, r.statusText)
@@ -466,7 +474,7 @@ export function saveDraftToBackend(state: {
 /** 从后端物理草稿箱加载整本书的快照。 */
 export function loadDraftFromBackend() {
   return fetch(`${ARCHIVE_BASE}/load`, {
-    headers: { 'X-Test-Passkey': getPasskey() },
+    headers: { 'X-Test-Passkey': getPasskeyHeader() },
   }).then((r) => {
     if (!r.ok) throw new Error('加载草稿失败')
     return r.json() as Promise<{ draft: Record<string, unknown> | null }>
@@ -494,7 +502,7 @@ export function finalizeDraftBackend(sourceInspirationId?: string) {
 export async function fetchChapterMetaList(): Promise<{ chapters: Record<string, unknown>[] }> {
   try {
     const r = await fetch(`${ARCHIVE_BASE}/chapters`, {
-      headers: { 'X-Test-Passkey': getPasskey() },
+      headers: { 'X-Test-Passkey': getPasskeyHeader() },
     })
     if (!r.ok) return { chapters: [] }
     const data = await r.json()
@@ -508,7 +516,7 @@ export async function fetchChapterMetaList(): Promise<{ chapters: Record<string,
 export async function fetchChapterContent(chapterNumber: number): Promise<Record<string, unknown> | null> {
   try {
     const r = await fetch(`${ARCHIVE_BASE}/chapter/${chapterNumber}`, {
-      headers: { 'X-Test-Passkey': getPasskey() },
+      headers: { 'X-Test-Passkey': getPasskeyHeader() },
     })
     if (!r.ok) return null
     const data = await r.json()
@@ -578,7 +586,7 @@ export async function fetchChapterStream(
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'X-Test-Passkey': getPasskey(),
+      'X-Test-Passkey': getPasskeyHeader(),
     },
     body: JSON.stringify({
       world_setting: worldSetting,
