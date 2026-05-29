@@ -1,4 +1,12 @@
-"""全局配置管理 — 所有环境变量在此集中读取，其余模块通过此模块获取配置。"""
+"""全局配置管理 — 所有环境变量在此集中读取，其余模块通过此模块获取配置。
+
+.env 加载优先级（由 run_server.py 的 _load_env_file 处理）：
+  1. sidecar 同目录
+  2. PyInstaller _MEIPASS 临时目录（spec 中 datas 打包的 .env）
+  3. 源码 backend 目录
+  4. 项目根目录
+环境变量会被写入 os.environ，pydantic-settings 会直接读取。
+"""
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 

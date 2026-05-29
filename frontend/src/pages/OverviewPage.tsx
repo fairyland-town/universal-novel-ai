@@ -96,15 +96,45 @@ export default function OverviewPage() {
 
       {plot && (
         <div className={cardCls}>
-          <div className="px-6 pt-5 pb-3"><h3 className="text-[#1D1D1F] dark:text-white font-semibold text-sm">剧情大纲</h3></div>
-          <div className="px-6 pb-5">
-            <p className="text-sm text-[#1D1D1F]/80 dark:text-white/70 leading-relaxed">{plot.core_conflict}</p>
+          <div className="px-6 pt-5 pb-3">
+            <h3 className="text-[#1D1D1F] dark:text-white font-semibold text-sm">剧情大纲</h3>
+          </div>
+          <div className="px-6 pb-5 space-y-4">
+            {/* 核心冲突 */}
+            {plot.core_conflict && (
+              <div className="text-sm text-[#1D1D1F]/80 dark:text-white/70 leading-relaxed whitespace-pre-wrap break-words">
+                {plot.core_conflict}
+              </div>
+            )}
+
+            {/* 主题 */}
+            {plot.theme && (
+              <div className="flex items-start gap-2 p-3 rounded-xl bg-black/[0.02] dark:bg-white/[0.04]">
+                <span className="text-xs bg-[#AF52DE]/10 text-[#AF52DE] px-2 py-0.5 rounded-full font-medium flex-shrink-0">主题</span>
+                <p className="text-sm text-[#1D1D1F]/70 dark:text-white/60 flex-1">{plot.theme}</p>
+              </div>
+            )}
+
+            {/* 叙事视角 */}
+            {plot.narrative_perspective && (
+              <div className="flex items-start gap-2 p-3 rounded-xl bg-black/[0.02] dark:bg-white/[0.04]">
+                <span className="text-xs bg-[#FF9500]/10 text-[#FF9500] px-2 py-0.5 rounded-full font-medium flex-shrink-0">视角</span>
+                <p className="text-sm text-[#1D1D1F]/70 dark:text-white/60 flex-1">{plot.narrative_perspective}</p>
+              </div>
+            )}
+
+            {/* 幕 */}
             {plot.acts && plot.acts.length > 0 && (
-              <div className="mt-4 space-y-2">
+              <div className="space-y-2">
                 {plot.acts.map((act, i) => (
-                  <div key={i} className="flex items-start gap-3 p-2.5 rounded-xl bg-black/[0.02] dark:bg-white/[0.04]">
-                    <span className="text-xs bg-[#007AFF]/10 dark:bg-[#0A84FF]/15 text-[#007AFF] dark:text-[#64D2FF] px-2 py-0.5 rounded-full font-medium flex-shrink-0">第{i + 1}幕</span>
-                    <p className="text-sm text-[#1D1D1F]/70 dark:text-white/60 flex-1">{act.title}</p>
+                  <div key={i} className="p-3 rounded-xl bg-black/[0.02] dark:bg-white/[0.04] space-y-1.5">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs bg-[#007AFF]/10 dark:bg-[#0A84FF]/15 text-[#007AFF] dark:text-[#64D2FF] px-2 py-0.5 rounded-full font-medium">第{i + 1}幕</span>
+                      <span className="text-sm font-medium text-[#1D1D1F] dark:text-white">{act.title}</span>
+                    </div>
+                    {act.summary && (
+                      <p className="text-sm text-[#1D1D1F]/60 dark:text-white/50 leading-relaxed whitespace-pre-wrap">{act.summary}</p>
+                    )}
                   </div>
                 ))}
               </div>
