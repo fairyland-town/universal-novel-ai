@@ -12,11 +12,13 @@ from engine.prompt_manager import PromptManager
 from engine.token_budget import TokenBudget
 from shared.schemas import (
     Act,
+    ArcSummary,
     Chapter,
     ChapterOutline,
     ChapterOutlineItem,
     Character,
     PlotOutline,
+    StoryArc,
     StyleAnalysis,
     StyleProfile,
     TimelineEntry,
@@ -578,6 +580,140 @@ class GenerationService:
         }
 
     # ------------------------------------------------------------------
+    # 弧线续写引擎 (Arc Continuation Engine)
+    # ------------------------------------------------------------------
+
+    async def generate_arc_continuation(
+        self,
+        world_setting: WorldSetting,
+        characters: list[Character],
+        plot_outline: PlotOutline,
+        timeline: list[TimelineEntry],
+        volume_summaries: list[dict],
+        novel_summary: dict | None,
+        current_arcs: list[dict],
+        next_arc_order: int,
+        next_start_chapter: int,
+    ) -> dict:
+        """基于全书状态生成下一个故事弧线规划。
+
+        Args:
+            world_setting: 世界观设定
+            characters: 角色列表
+            plot_outline: 剧情大纲
+            timeline: 全量 timeline
+            volume_summaries: 卷级摘要列表
+            novel_summary: 全书摘要
+            current_arcs: 已规划的弧线列表
+            next_arc_order: 新弧线序号
+            next_start_chapter: 新弧线起始章节号
+
+        Returns:
+            新的 StoryArc 字典
+        """
+        budget = TokenBudget()
+        pm = PromptManager
+
+        # 构建上下文
+        world_ctx = pm.build_world_context(world_setting, budget=budget)
+        chars_ctx = pm.build_characters_context(characters, budget=budget)
+
+        # 全书摘要
+        novel_summary_text = ""
+        if novel_summary and novel_summary.get("summary"):
+            novel_summary_text = novel_summary["summary"]
+
+        # 最近 3 卷摘要
+        recent_volumes = volume_summaries[-3:] if volume_summaries else []
+        recent_volumes_text = "\n".join(
+            f"第{v.get('volume_number', '')}卷《{v.get('title', '')}》：{v.get('summary', '')}"
+            for v in recent_volumes
+        ) if recent_volumes else "暂无卷级摘要"
+
+        # 最近 10 章 timeline
+        recent_tl = timeline[-10:] if timeline else []
+        recent_timeline_text = "\n".join(
+            f"第{t.chapter_number}章：{t.summary}" + (f" | {t.state_changes}" if t.state_changes else "")
+            for t in recent_tl
+        ) if recent_tl else "暂无章节记录"
+
+        # 已规划弧线
+        current_arcs_text = "\n".join(
+            f"弧线{a.get('order', '')}「{a.get('title', '')}」：{a.get('summary', '')[:100]}... [{a.get('status', '')}]"
+            for a in current_arcs
+        ) if current_arcs else "尚无已规划弧线"
+
+        system_prompt = pm.build_arc_continuation_system_prompt()
+        user_prompt = pm.build_arc_continuation_user_prompt(
+            world_ctx, chars_ctx, novel_summary_text,
+            recent_volumes_text, recent_timeline_text, current_arcs_text,
+            next_arc_order, next_start_chapter,
+        )
+
+        try:
+            raw = await self._llm.generate(prompt=user_prompt, system_prompt=system_prompt)
+        except LLMClientError as exc:
+            raise GenerationServiceError(f"弧线续写规划生成失败: {exc}") from exc
+
+        data = self._parse_json(raw, "arc_continuation")
+        return {
+            "title": data.get("title", f"第{next_arc_order}弧线"),
+            "summary": data.get("summary", ""),
+            "order": next_arc_order,
+            "planned_chapters": data.get("planned_chapters", 50),
+            "start_chapter": next_start_chapter,
+            "end_chapter": None,
+            "status": "planned",
+            "core_conflict": data.get("core_conflict", ""),
+            "key_characters": data.get("key_characters", []),
+            "resolution": data.get("resolution", ""),
+        }
+
+    async def generate_arc_summary(
+        self,
+        arc: dict,
+        chapter_summaries: list[dict],
+    ) -> dict:
+        """将一个完整弧线（50-100章）的剧情压缩为弧线级摘要。
+
+        Args:
+            arc: 弧线信息 {title, start_chapter, end_chapter}
+            chapter_summaries: 本弧线内各章的摘要列表
+
+        Returns:
+            ArcSummary 字典
+        """
+        chapters_text = "\n".join(
+            f"第{c.get('chapter_number', '')}章：{c.get('summary', '')}"
+            + (f" | {c.get('state_changes', '')}" if c.get('state_changes') else "")
+            for c in chapter_summaries
+        )
+
+        system_prompt = PromptManager.build_arc_summary_system_prompt()
+        user_prompt = PromptManager.build_arc_summary_user_prompt(
+            arc.get("title", ""),
+            arc.get("start_chapter", 1),
+            arc.get("end_chapter", 1),
+            chapters_text,
+        )
+
+        try:
+            raw = await self._llm.generate(prompt=user_prompt, system_prompt=system_prompt)
+        except LLMClientError as exc:
+            raise GenerationServiceError(f"弧线级摘要生成失败: {exc}") from exc
+
+        data = self._parse_json(raw, "arc_summary")
+        return {
+            "arc_id": arc.get("id", ""),
+            "arc_title": arc.get("title", ""),
+            "start_chapter": arc.get("start_chapter", 1),
+            "end_chapter": arc.get("end_chapter", 1),
+            "summary": data.get("summary", ""),
+            "key_events": data.get("key_events", []),
+            "character_arcs": data.get("character_arcs", []),
+        }
+
+    # ------------------------------------------------------------------
     # 章内细纲生成（路线 B 第一步）
     # ------------------------------------------------------------------
 
@@ -591,8 +727,11 @@ class GenerationService:
         style_profile: StyleProfile | None = None,
         timeline: list[TimelineEntry] | None = None,
         target_total_chapters: int | None = None,
+        words_per_chapter: int = 3000,
         volume_summaries: list | None = None,
         novel_summary: object | None = None,
+        arc_summaries: list | None = None,
+        current_arc: object | None = None,
     ) -> ChapterOutline:
         """生成章内细纲：AI 根据当前进度生成 3~4 个细分情节小节。
 
@@ -604,7 +743,8 @@ class GenerationService:
         plot_ctx = self._pm.build_plot_context(plot_outline, budget=budget)
         system_prompt = self._pm.build_chapter_outline_system_prompt(
             style_profile, timeline, volume_summaries=volume_summaries,
-            novel_summary=novel_summary, budget=budget,
+            novel_summary=novel_summary, arc_summaries=arc_summaries,
+            current_arc=current_arc, budget=budget,
         )
         user_prompt = self._pm.build_chapter_outline_user_prompt(
             world_ctx,
@@ -613,6 +753,8 @@ class GenerationService:
             previous_summary,
             chapter_number,
             target_total_chapters,
+            words_per_chapter=words_per_chapter,
+            current_arc=current_arc,
             budget=budget,
         )
 
@@ -669,6 +811,8 @@ class GenerationService:
         temp_injection: str | None = None,
         volume_summaries: list | None = None,
         novel_summary: object | None = None,
+        arc_summaries: list | None = None,
+        current_arc: object | None = None,
     ) -> Chapter:
         """基于用户确认/编辑后的章内细纲，生成章节正文。
 
@@ -687,6 +831,8 @@ class GenerationService:
             temp_injection=temp_injection,
             volume_summaries=volume_summaries,
             novel_summary=novel_summary,
+            arc_summaries=arc_summaries,
+            current_arc=current_arc,
             budget=budget,
         )
         user_prompt = self._pm.build_chapter_from_outline_user_prompt(
@@ -698,6 +844,7 @@ class GenerationService:
             chapter_outline,
             target_total_chapters,
             words_per_chapter,
+            current_arc=current_arc,
             budget=budget,
         )
 
@@ -749,6 +896,8 @@ class GenerationService:
         temp_injection: str | None = None,
         volume_summaries: list | None = None,
         novel_summary: object | None = None,
+        arc_summaries: list | None = None,
+        current_arc: object | None = None,
     ) -> Chapter:
         """基于世界观、角色和剧情节点生成章节内容。
 
@@ -768,6 +917,8 @@ class GenerationService:
             temp_injection=temp_injection,
             volume_summaries=volume_summaries,
             novel_summary=novel_summary,
+            arc_summaries=arc_summaries,
+            current_arc=current_arc,
             budget=budget,
         )
         user_prompt = self._pm.build_chapter_user_prompt(
@@ -777,6 +928,7 @@ class GenerationService:
             previous_summary,
             chapter_number,
             target_total_chapters,
+            current_arc=current_arc,
             budget=budget,
         )
 
@@ -975,6 +1127,8 @@ class GenerationService:
         temp_injection: str | None = None,
         volume_summaries: list | None = None,
         novel_summary: object | None = None,
+        arc_summaries: list | None = None,
+        current_arc: object | None = None,
     ) -> AsyncGenerator[dict[str, object], None]:
         """流式生成章节正文，逐 chunk yield SSE 事件。
 
@@ -994,6 +1148,8 @@ class GenerationService:
             temp_injection=temp_injection,
             volume_summaries=volume_summaries,
             novel_summary=novel_summary,
+            arc_summaries=arc_summaries,
+            current_arc=current_arc,
             budget=budget,
         )
         user_prompt = self._pm.build_chapter_stream_user_prompt(
@@ -1003,6 +1159,7 @@ class GenerationService:
             previous_summary,
             chapter_number,
             target_total_chapters,
+            current_arc=current_arc,
             budget=budget,
         )
 

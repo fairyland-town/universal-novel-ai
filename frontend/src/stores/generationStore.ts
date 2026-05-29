@@ -7,12 +7,14 @@ import { finalizeDraftBackend, saveChapterContent } from '../services/api'
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import type {
+  ArcSummary,
   Chapter,
   ChapterOutline,
   Character,
   GenerationConfig,
   NovelSummary,
   PlotOutline,
+  StoryArc,
   StyleProfile,
   TimelineEntry,
   VolumeSummary,
@@ -95,6 +97,14 @@ interface GenerationState {
   volumeSummaries: VolumeSummary[]
   /** 全书级摘要 */
   novelSummary: NovelSummary | null
+
+  /* ── 弧线续写引擎 ──────────────────────── */
+  /** 故事弧线列表（超长篇核心结构） */
+  arcs: StoryArc[]
+  /** 当前活跃弧线索引 */
+  currentArcIndex: number
+  /** 弧线级摘要列表 */
+  arcSummaries: ArcSummary[]
 
   /** 设置 AI 一键生成的本书简介 */
   setBookDescription: (text: string) => void
@@ -182,6 +192,18 @@ interface GenerationState {
   addVolumeSummary: (summary: VolumeSummary) => void
   /** 设置全书级摘要 */
   setNovelSummary: (summary: NovelSummary | null) => void
+
+  /* ── 弧线续写引擎 actions ────────────── */
+  /** 设置弧线列表 */
+  setArcs: (arcs: StoryArc[]) => void
+  /** 追加一条弧线 */
+  addArc: (arc: StoryArc) => void
+  /** 更新指定索引的弧线 */
+  updateArc: (index: number, arc: StoryArc) => void
+  /** 设置当前活跃弧线索引 */
+  setCurrentArcIndex: (idx: number) => void
+  /** 添加弧线级摘要 */
+  addArcSummary: (summary: ArcSummary) => void
 }
 
 /* ── 辅助类型 ────────────────────────────── */
@@ -246,6 +268,11 @@ const initialState = {
   /* ── 分层记忆系统默认值 ────── */
   volumeSummaries: [] as VolumeSummary[],
   novelSummary: null as NovelSummary | null,
+
+  /* ── 弧线续写引擎默认值 ────── */
+  arcs: [] as StoryArc[],
+  currentArcIndex: 0,
+  arcSummaries: [] as ArcSummary[],
 }
 
 export const useGenerationStore = create<GenerationState>()(
@@ -486,6 +513,27 @@ export const useGenerationStore = create<GenerationState>()(
           }
         }),
       setNovelSummary: (summary) => set({ novelSummary: summary }),
+
+      /* ── 弧线续写引擎 actions ────────────── */
+      setArcs: (arcs) => set({ arcs }),
+      addArc: (arc) => set((s) => ({ arcs: [...s.arcs, arc] })),
+      updateArc: (index, arc) =>
+        set((s) => {
+          const arcs = [...s.arcs]
+          if (index >= 0 && index < arcs.length) {
+            arcs[index] = arc
+          }
+          return { arcs }
+        }),
+      setCurrentArcIndex: (idx) => set({ currentArcIndex: idx }),
+      addArcSummary: (summary) =>
+        set((s) => {
+          const exists = s.arcSummaries.find((a) => a.arc_id === summary.arc_id)
+          if (exists) {
+            return { arcSummaries: s.arcSummaries.map((a) => (a.arc_id === summary.arc_id ? summary : a)) }
+          }
+          return { arcSummaries: [...s.arcSummaries, summary] }
+        }),
     }),
     {
       name: getProgressKey(),

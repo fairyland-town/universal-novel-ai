@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/nicholasrice/tauri/dev/packages/cli/schema.json",
   "productName": "NovelForge",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "identifier": "com.novelforge.desktop",
   "build": {
     "frontendDist": "../dist",

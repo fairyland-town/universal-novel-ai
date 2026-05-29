@@ -8,7 +8,16 @@
 环境变量会被写入 os.environ，pydantic-settings 会直接读取。
 """
 
+import sys
+from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def get_writable_dir() -> Path:
+    """获取可写目录 — PyInstaller 打包后使用 exe 所在目录，开发环境使用源码目录。"""
+    if getattr(sys, 'frozen', False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent.parent
 
 
 class Settings(BaseSettings):

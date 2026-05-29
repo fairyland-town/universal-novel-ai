@@ -44,12 +44,38 @@ export interface Act {
   planned_chapters: number | null
 }
 
+export interface StoryArc {
+  id: string
+  title: string
+  summary: string
+  order: number
+  planned_chapters: number
+  start_chapter: number
+  end_chapter: number | null
+  status: 'planned' | 'active' | 'completed'
+  core_conflict: string
+  key_characters: string[]
+  resolution: string
+}
+
+export interface ArcSummary {
+  arc_id: string
+  arc_title: string
+  start_chapter: number
+  end_chapter: number
+  summary: string
+  key_events: string[]
+  character_arcs: string[]
+}
+
 export interface PlotOutline {
   id: string
   world_id: string
   main_characters: string[]
   core_conflict: string
   acts: Act[]
+  arcs: StoryArc[]
+  current_arc_index: number
   theme: string | null
   narrative_perspective: string | null
   version: number

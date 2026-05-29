@@ -17,6 +17,10 @@ sys.path.insert(0, str(base_dir))
 # 切换工作目录到 backend（确保 .env 和 data 目录正确）
 os.chdir(base_dir)
 
+# PyInstaller 打包后，确保 exe 目录下有 data/workspaces 目录
+if getattr(sys, 'frozen', False):
+    (base_dir / "data" / "workspaces").mkdir(parents=True, exist_ok=True)
+
 # 加载 .env 文件到环境变量（确保 PyInstaller 打包后也能正确加载）
 def _load_env_file():
     """按优先级查找并加载 .env 文件。"""
@@ -27,7 +31,14 @@ def _load_env_file():
     ]
     # PyInstaller 打包时会把 .env 放到 _MEIPASS
     if getattr(sys, '_MEIPASS', None):
-        candidates.insert(0, Path(sys._MEIPASS) / ".env")
+        meipass_env = Path(sys._MEIPASS) / ".env"
+        candidates.insert(0, meipass_env)
+        # 首次启动：把打包的 .env 模板复制到 exe 目录（可写位置）
+        target_env = base_dir / ".env"
+        if meipass_env.exists() and not target_env.exists():
+            import shutil
+            shutil.copy2(meipass_env, target_env)
+            print(f"[run_server] Copied .env template to: {target_env}")
 
     for env_path in candidates:
         if env_path.exists():

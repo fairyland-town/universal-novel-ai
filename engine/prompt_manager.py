@@ -3,10 +3,12 @@ from __future__ import annotations
 """提示词模板统一管理 — 所有 Prompt 必须在此定义，禁止硬编码散落各处。"""
 
 from shared.schemas import (
+    ArcSummary,
     ChapterOutline,
     Character,
     NovelSummary,
     PlotOutline,
+    StoryArc,
     StyleProfile,
     TimelineEntry,
     VolumeSummary,
@@ -100,17 +102,20 @@ class PromptManager:
         timeline: list[TimelineEntry] | None,
         volume_summaries: list[VolumeSummary] | None = None,
         novel_summary: NovelSummary | None = None,
+        arc_summaries: list[ArcSummary] | None = None,
+        current_arc: StoryArc | None = None,
         budget: TokenBudget | None = None,
     ) -> str:
         """构建分层记忆提示块 — 百万字长篇的核心上下文管理。
 
         注入策略（从宏观到微观）：
         1. 全书级摘要（100-200 字）— 帮助 LLM 理解全书主旨
-        2. 最近 2 卷摘要（每卷 200-400 字）— 中期记忆
-        3. 最近 10 章详细 timeline — 短期精确记忆
+        2. 当前弧线摘要（500-1000 字）— 弧线级中期记忆（超长篇用）
+        3. 最近 2 卷摘要（每卷 200-400 字）— 卷级中期记忆
+        4. 最近 10 章详细 timeline — 短期精确记忆
 
         若无卷级/全书摘要，降级为原有 timeline 模式。
-        若传入 budget，按优先级消费 token 预算（全书 > 卷级 > 章级）。
+        若传入 budget，按优先级消费 token 预算（全书 > 弧线 > 卷级 > 章级）。
         """
         blocks: list[str] = []
 
@@ -121,6 +126,42 @@ class PromptManager:
                 novel_block = budget.consume_or_omit(novel_block, label="全书摘要")
             if novel_block:
                 blocks.append(novel_block)
+
+        # ── 当前弧线摘要（第二优先级 — 超长篇核心记忆） ──
+        if current_arc and arc_summaries:
+            # 查找当前弧线的摘要
+            current_arc_summary = None
+            for a in arc_summaries:
+                if a.arc_id == current_arc.id:
+                    current_arc_summary = a
+                    break
+            if current_arc_summary and current_arc_summary.summary:
+                arc_lines: list[str] = []
+                arc_lines.append(
+                    f"【当前故事弧线】「{current_arc.title}」"
+                    f"（第{current_arc.start_chapter}-{current_arc.end_chapter or '?'}章）"
+                )
+                arc_lines.append(f"核心冲突：{current_arc.core_conflict}")
+                arc_lines.append(f"弧线摘要：{current_arc_summary.summary}")
+                if current_arc_summary.key_events:
+                    arc_lines.append(f"关键事件：{'；'.join(current_arc_summary.key_events[:5])}")
+                arc_block = "\n".join(arc_lines) + "\n"
+                if budget:
+                    arc_block = budget.consume_or_omit(arc_block, label="弧线摘要")
+                if arc_block:
+                    blocks.append(arc_block)
+        elif current_arc:
+            # 没有弧线摘要但有活跃弧线时，注入弧线基本信息
+            arc_info = (
+                f"【当前故事弧线】「{current_arc.title}」"
+                f"（第{current_arc.start_chapter}-{current_arc.planned_chapters + current_arc.start_chapter - 1}章计划）\n"
+                f"核心冲突：{current_arc.core_conflict}\n"
+                f"预期结局：{current_arc.resolution}\n"
+            )
+            if budget:
+                arc_info = budget.consume_or_omit(arc_info, label="弧线信息")
+            if arc_info:
+                blocks.append(arc_info)
 
         # ── 卷级摘要（最近 2 卷，中优先级） ──
         if volume_summaries:
@@ -177,10 +218,12 @@ class PromptManager:
     def _build_pacing_control_block(
         chapter_number: int,
         target_total_chapters: int | None,
+        current_arc: StoryArc | None = None,
     ) -> str:
         """构建【节奏控制指令】提示块 — 智能完结与字数控场核心。
 
         根据剧情进度动态注入不同的完结/控场指令：
+        - 有活跃弧线 → 弧线级节奏控制（最优先）
         - 未设总章数 → 自然推进，大纲已理顺则引入完结高潮
         - 进度 < 70% → 维持铺垫，展开世界观
         - 70% ≤ 进度 < 90% → 收拢支线，推向高潮
@@ -189,10 +232,69 @@ class PromptManager:
         blocks: list[str] = []
         blocks.append("【节奏控制指令】")
 
+        # ── 弧线感知模式（最优先） ──
+        if current_arc and current_arc.status == "active":
+            arc_chapter = chapter_number - current_arc.start_chapter + 1
+            arc_total = current_arc.planned_chapters
+            arc_progress = arc_chapter / arc_total if arc_total > 0 else 0
+
+            blocks.append(
+                f"当前处于第 {current_arc.order} 个弧线「{current_arc.title}」"
+                f"（第 {current_arc.start_chapter}-{current_arc.start_chapter + arc_total - 1} 章，"
+                f"共 {arc_total} 章计划）。"
+            )
+            blocks.append(
+                f"弧线进度：第 {chapter_number} 章 / 弧线第 {arc_chapter} 章"
+                f"（弧线进度 {arc_progress:.0%}）。"
+            )
+            blocks.append(f"本弧线核心冲突：{current_arc.core_conflict}")
+
+            if arc_progress < 0.30:
+                blocks.append(
+                    "剧情处于【弧线铺垫阶段】—— 逐步展开本弧线的核心矛盾，"
+                    "建立新的威胁/势力/谜题。不要急于解决冲突。"
+                )
+            elif arc_progress < 0.70:
+                blocks.append(
+                    "剧情处于【弧线发展阶段】—— 深化冲突，推高紧张度，"
+                    "展开角色在本弧线中的成长和抉择。"
+                )
+            elif arc_progress < 0.90:
+                blocks.append(
+                    "剧情处于【弧线高潮阶段】—— 迅速收拢本弧线的支线，"
+                    "推向核心冲突的爆发点。"
+                )
+            else:
+                blocks.append(
+                    f"🚨【弧线终章 — 「{current_arc.title}」即将完结！】🚨\n"
+                    f"收束条件：{current_arc.resolution}\n"
+                    "本弧线的核心冲突必须在接下来的 1-3 章内解决。"
+                    "交代清楚本弧线所有关键角色的阶段性结局。"
+                    "为下一个故事弧线留下引子/悬念。"
+                )
+            blocks.append("")
+            return "\n".join(blocks)
+
         if target_total_chapters is None or target_total_chapters <= 0:
-            # 未设定总章数 — 自然推进模式
-            blocks.append("未设定预期总章数。请根据当前剧情高潮自然推进故事发展。")
-            blocks.append("若大纲剧情已交代理顺，可适时引入完结高潮，为全书收尾做准备。")
+            # 未设定总章数 — 自然推进模式，但设最低章数保护
+            blocks.append(
+                f"未设定预期总章数。当前已写到第 {chapter_number} 章。"
+            )
+            if chapter_number < 80:
+                blocks.append(
+                    "⚠️ 当前章数不足 80 章，严禁仓促完结！这是一部长篇小说，"
+                    "必须有足够的世界观展开、支线剧情、角色成长和势力博弈。"
+                )
+                blocks.append(
+                    "请继续深化剧情：展开新支线、引入新势力/角色、设计阶段性小高潮，"
+                    "让故事层次更加丰富。不要急于收拢主线。"
+                )
+            else:
+                blocks.append("请根据当前剧情高潮自然推进故事发展。")
+                blocks.append(
+                    "若大纲剧情已充分展开、所有支线已收拢、核心冲突已爆发，"
+                    "可适时引入完结高潮。但必须确认：所有伏笔已回收、所有角色弧线已完成。"
+                )
             blocks.append("不要刻意拖长剧情，也不要仓促完结——保持一个自然的故事弧线。")
         else:
             progress = chapter_number / target_total_chapters
@@ -519,8 +621,17 @@ class PromptManager:
             f"2. 分幕/分卷（至少3幕：开端、发展、高潮结局，每幕含标题和概要）\n"
             f"3. 主题主旨\n"
             f"4. 建议叙事视角\n\n"
+            f"【长篇规划要求 — 必须遵守】\n"
+            f"这是一部目标 100 章以上的长篇网文，严禁规划为 50 章以内的短篇结构。\n"
+            f"每幕的 planned_chapters 必须填写具体数字，且所有幕的章节数之和不得少于 100 章。\n"
+            f"各幕篇幅参考：\n"
+            f"  • 开端（铺垫+世界观展开）：占全书 15%~25%\n"
+            f"  • 发展（冲突升级+势力博弈+支线展开）：占全书 40%~50%\n"
+            f"  • 高潮+结局（大决战+收尾）：占全书 25%~35%\n"
+            f"  • 如有必要可拆为更多幕（4~6幕），确保每幕都有充足的章节展开剧情。\n"
+            f"  • 支线剧情、角色成长、势力博弈、伏笔回收都需要足够的章节空间。\n\n"
             f"请严格按以下 JSON 格式输出（不要包含 Markdown 代码块标记）：\n"
-            f'{{"core_conflict":"核心冲突描述","theme":"主题主旨或null","narrative_perspective":"叙事视角或null","acts":[{{"title":"第1幕标题","summary":"第1幕概要","order":1,"planned_chapters":预计章节数或null}},{{"title":"第2幕标题","summary":"第2幕概要","order":2,"planned_chapters":null}},{{"title":"第3幕标题","summary":"第3幕概要","order":3,"planned_chapters":null}}]}}'
+            f'{{"core_conflict":"核心冲突描述","theme":"主题主旨或null","narrative_perspective":"叙事视角或null","acts":[{{"title":"第1幕标题","summary":"第1幕概要","order":1,"planned_chapters":20}},{{"title":"第2幕标题","summary":"第2幕概要","order":2,"planned_chapters":40}},{{"title":"第3幕标题","summary":"第3幕概要","order":3,"planned_chapters":30}}]}}'
         )
 
     # ------------------------------------------------------------------
@@ -533,6 +644,8 @@ class PromptManager:
         timeline: list[TimelineEntry] | None = None,
         volume_summaries: list[VolumeSummary] | None = None,
         novel_summary: NovelSummary | None = None,
+        arc_summaries: list[ArcSummary] | None = None,
+        current_arc: StoryArc | None = None,
         budget: TokenBudget | None = None,
     ) -> str:
         """章内细纲生成的 System Prompt。
@@ -548,7 +661,8 @@ class PromptManager:
         if style_block:
             prompt += f"\n\n{style_block}"
         memory_block = PromptManager._build_hierarchical_memory_block(
-            timeline, volume_summaries, novel_summary, budget=budget
+            timeline, volume_summaries, novel_summary,
+            arc_summaries=arc_summaries, current_arc=current_arc, budget=budget,
         )
         if memory_block:
             prompt += f"\n\n{memory_block}"
@@ -562,6 +676,8 @@ class PromptManager:
         previous_summary: str,
         chapter_number: int,
         target_total_chapters: int | None = None,
+        words_per_chapter: int = 3000,
+        current_arc: StoryArc | None = None,
         budget: TokenBudget | None = None,
     ) -> str:
         """章内细纲生成的 User Prompt。
@@ -570,7 +686,7 @@ class PromptManager:
         来分配每个小节的篇幅和情节密度。
         """
         pacing_block = PromptManager._build_pacing_control_block(
-            chapter_number, target_total_chapters
+            chapter_number, target_total_chapters, current_arc=current_arc
         )
 
         lines = [
@@ -591,7 +707,7 @@ class PromptManager:
             f"1. 每个小节应有明确的情节推进，标注小节标题和简要展开描述。\n"
             f"2. 小节之间要有起承转合和逻辑连贯性。\n"
             f"3. 将节奏控制指令中的要求落实到每个小节的篇幅分配中。\n"
-            f"4. 总字数目标约为 {3000} 字左右，合理分配到各个小节。\n\n"
+            f"4. 总字数目标约为 {words_per_chapter} 字左右，合理分配到各个小节。\n\n"
             f"请严格按以下 JSON 格式输出（不要包含 Markdown 代码块标记）：\n"
             f'{{"title":"第{chapter_number}章标题","items":[{{"order":1,"title":"小节1标题","description":"小节1的展开描述"}},{{"order":2,"title":"小节2标题","description":"小节2的展开描述"}}]}}'
         )
@@ -630,6 +746,8 @@ class PromptManager:
         temp_injection: str | None = None,
         volume_summaries: list[VolumeSummary] | None = None,
         novel_summary: NovelSummary | None = None,
+        arc_summaries: list[ArcSummary] | None = None,
+        current_arc: StoryArc | None = None,
         budget: TokenBudget | None = None,
     ) -> str:
         """章节生成的 System Prompt。
@@ -649,7 +767,8 @@ class PromptManager:
         if style_block:
             prompt += f"\n\n{style_block}"
         memory_block = PromptManager._build_hierarchical_memory_block(
-            timeline, volume_summaries, novel_summary, budget=budget
+            timeline, volume_summaries, novel_summary,
+            arc_summaries=arc_summaries, current_arc=current_arc, budget=budget,
         )
         if memory_block:
             prompt += f"\n\n{memory_block}"
@@ -673,6 +792,7 @@ class PromptManager:
         previous_summary: str,
         chapter_number: int,
         target_total_chapters: int | None = None,
+        current_arc: StoryArc | None = None,
         budget: TokenBudget | None = None,
     ) -> str:
         """章节生成的 User Prompt — 融合世界、角色、剧情节点和前文（非流式使用）。
@@ -680,7 +800,7 @@ class PromptManager:
         新增 target_total_chapters 参数用于注入节奏控制指令。
         """
         pacing_block = PromptManager._build_pacing_control_block(
-            chapter_number, target_total_chapters
+            chapter_number, target_total_chapters, current_arc=current_arc
         )
 
         lines = [
@@ -713,6 +833,7 @@ class PromptManager:
         chapter_outline: ChapterOutline,
         target_total_chapters: int | None = None,
         words_per_chapter: int = 3000,
+        current_arc: StoryArc | None = None,
         budget: TokenBudget | None = None,
     ) -> str:
         """基于章内细纲扩写正文的 User Prompt。
@@ -724,7 +845,7 @@ class PromptManager:
         words_per_chapter: 目标字数，AI 必须尽力达到此规模。
         """
         pacing_block = PromptManager._build_pacing_control_block(
-            chapter_number, target_total_chapters
+            chapter_number, target_total_chapters, current_arc=current_arc
         )
 
         # 将细纲 items 格式化为清晰的列表
@@ -788,7 +909,10 @@ class PromptManager:
             "5. 黄金三章节奏：前三章必须严格遵循【黄金开局 → 冲突升级 → 爽点高潮+悬念】"
             "的叙事结构，节奏紧凑，绝不拖泥带水。\n"
             "6. 全书架构意识：不要只盯着开头三章，必须从整本书的宏观视角出发，"
-            "确保「开局炸裂 + 中期转折有力 + 大结局闭环」，或是无限流的长线循环逻辑自洽。"
+            "确保「开局炸裂 + 中期转折有力 + 大结局闭环」，或是无限流的长线循环逻辑自洽。\n"
+            "7. 长篇规模意识：本书目标 100 章以上（30万字+），全书架构必须支撑长篇篇幅。"
+            "至少规划 3~5 个大剧情弧线（arc），每个弧线包含独立的冲突-高潮-解决周期。"
+            "中期大转折不能太早（至少在 40% 进度之后），为前期的成长和铺垫留足空间。"
         )
 
     @staticmethod
@@ -808,6 +932,9 @@ class PromptManager:
             f"【已生成的角色卡】\n{characters_context}\n\n"
             f"请深度审视以上世界观中潜藏的危机与矛盾，再结合每个核心角色的"
             f"性格特质和金手指能力，从「全书高度」进行推演。\n\n"
+            f"【篇幅规模要求】本书目标 100 章以上、30万字以上的长篇网文。"
+            f"全书架构必须支撑这一规模：至少规划 3~5 个大剧情弧线，"
+            f"每个弧线有独立的冲突与高潮，整体节奏呈阶梯式递进，不能在 50 章内仓促完结。\n\n"
             f"请严格按以下两大部分输出（标题使用【】标记，层级清晰）：\n\n"
             f"━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
             f"【全书预设架构】\n"
@@ -885,6 +1012,9 @@ class PromptManager:
             f"【已生成的角色卡】\n{characters_context}\n\n"
             f"请深度审视以上世界观中潜藏的危机与矛盾，再结合每个核心角色的"
             f"性格特质和金手指能力，从「全书高度」进行推演。\n\n"
+            f"【篇幅规模要求】本书目标 100 章以上、30万字以上的长篇网文。"
+            f"全书架构必须支撑这一规模：至少规划 3~5 个大剧情弧线，"
+            f"每个弧线有独立的冲突与高潮，整体节奏呈阶梯式递进，不能在 50 章内仓促完结。\n\n"
             f"请严格按以下两大部分输出（标题使用【】标记，层级清晰）：\n\n"
             f"━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
             f"【全书预设架构】\n"
@@ -1102,6 +1232,7 @@ class PromptManager:
         previous_summary: str,
         chapter_number: int,
         target_total_chapters: int | None = None,
+        current_arc: StoryArc | None = None,
         budget: TokenBudget | None = None,
     ) -> str:
         """章节生成的 User Prompt — 流式版本，LLM 直接输出纯文本，不要求 JSON。
@@ -1109,7 +1240,7 @@ class PromptManager:
         新增 target_total_chapters 参数用于注入节奏控制指令。
         """
         pacing_block = PromptManager._build_pacing_control_block(
-            chapter_number, target_total_chapters
+            chapter_number, target_total_chapters, current_arc=current_arc
         )
 
         lines = [
@@ -1133,3 +1264,82 @@ class PromptManager:
             f"要求：注意角色性格的一致性，推进剧情发展，结尾留有悬念或转折。"
         )
         return "\n\n".join(lines)
+
+    # ------------------------------------------------------------------
+    # 弧线续写引擎 (Arc Continuation Engine)
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def build_arc_continuation_system_prompt() -> str:
+        """弧线续写规划的 System Prompt — 为超长篇小说生成下一个故事弧线。"""
+        return (
+            "你是一位资深长篇网文架构师，擅长为百万字级别的超长篇小说规划故事弧线。\n"
+            "你的核心能力是：在已有剧情基础上，设计出有承接、有升级、有新意的下一个故事弧线。\n\n"
+            "【弧线设计铁律】\n"
+            "1. 每个弧线必须有独立的核心冲突（不能重复已完结弧线的矛盾）。\n"
+            "2. 弧线之间必须有质的升级：威胁更大、格局更广、角色成长更深。\n"
+            "3. 新弧线可以引入新势力、新角色、新地图，但必须与已有世界观自洽。\n"
+            "4. 弧线的核心冲突必须有足够的复杂度，支撑 40-80 章的展开。\n"
+            "5. 弧线的收束条件必须明确，不能模糊带过。\n"
+        )
+
+    @staticmethod
+    def build_arc_continuation_user_prompt(
+        world_context: str,
+        characters_context: str,
+        novel_summary_text: str,
+        recent_volumes_text: str,
+        recent_timeline_text: str,
+        current_arcs_text: str,
+        next_arc_order: int,
+        next_start_chapter: int,
+    ) -> str:
+        """弧线续写规划的 User Prompt — 基于全书状态生成下一个故事弧线。"""
+        return (
+            f"【世界观设定】\n{world_context}\n\n"
+            f"【主要角色】\n{characters_context}\n\n"
+            f"【全书主线摘要】\n{novel_summary_text}\n\n"
+            f"【近期卷级剧情】\n{recent_volumes_text}\n\n"
+            f"【最近章节动态】\n{recent_timeline_text}\n\n"
+            f"【已规划的弧线列表】\n{current_arcs_text}\n\n"
+            f"请基于以上全书状态，规划第 {next_arc_order} 个故事弧线。\n"
+            f"该弧线将从第 {next_start_chapter} 章开始。\n\n"
+            f"【设计要求】\n"
+            f"1. 弧线核心冲突必须与前面的弧线不同，有质的升级。\n"
+            f"2. 需要明确本弧线的重点角色、关键势力、预期结局。\n"
+            f"3. 预计章节数 40-80 章（太短撑不起弧线，太长容易拖沓）。\n"
+            f"4. 弧线的收束条件必须具体（如：主角击败 X、真相被揭露、势力格局重塑）。\n\n"
+            f"请严格按以下 JSON 格式输出（不要包含 Markdown 代码块标记）：\n"
+            f'{{"title":"弧线标题（不超过15字）","summary":"弧线概要（200-500字，描述核心冲突和主要剧情走向）",'
+            f'"planned_chapters":50,"core_conflict":"本弧线核心冲突描述",'
+            f'"key_characters":["重点角色1","重点角色2"],"resolution":"弧线收束条件/预期结局"}}'
+        )
+
+    @staticmethod
+    def build_arc_summary_system_prompt() -> str:
+        """弧线级摘要生成的 System Prompt。"""
+        return (
+            "你是一位资深小说编辑。你的任务是将一个完整故事弧线（50-100章）的剧情"
+            "压缩为一份结构化的弧线级摘要。\n"
+            "要求：\n"
+            "1. 用 500-1000 字概括本弧线的核心冲突、发展过程和最终结局。\n"
+            "2. 提取 5-8 个关键事件（每条不超过 30 字）。\n"
+            "3. 总结主要角色在本弧线中的成长/变化（每条不超过 30 字）。\n"
+        )
+
+    @staticmethod
+    def build_arc_summary_user_prompt(
+        arc_title: str,
+        arc_start: int,
+        arc_end: int,
+        chapter_summaries_text: str,
+    ) -> str:
+        """弧线级摘要生成的 User Prompt。"""
+        return (
+            f"故事弧线「{arc_title}」涵盖第 {arc_start} 章到第 {arc_end} 章。\n\n"
+            f"以下是该弧线内各章的剧情摘要：\n\n{chapter_summaries_text}\n\n"
+            f"请将以上内容压缩为一份弧线级摘要。\n\n"
+            f"请严格按以下 JSON 格式输出（不要包含 Markdown 代码块标记）：\n"
+            f'{{"summary":"弧线级摘要（500-1000字）","key_events":["事件1","事件2"],'
+            f'"character_arcs":["角色变化1","角色变化2"]}}'
+        )

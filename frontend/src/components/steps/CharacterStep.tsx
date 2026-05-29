@@ -379,7 +379,7 @@ export default function CharacterStep({ onConfirm, onBack }: Props) {
 
    {/* ── ═══ 动态配角追加控制台 ═══ ──────────── */}
    {characters.length > 0 && (
-    <div className="mb-6 p-5 border-2 border-dashed border-amber-200 dark:border-[#FF9500]/[0.2] rounded-2xl bg-amber-50 dark:bg-[#FF9500]/[0.08]/50">
+    <div className="mb-6 p-5 border-2 border-dashed border-amber-200 dark:border-[#FF9500]/[0.2] rounded-2xl bg-amber-50 dark:bg-[#FF9500]/10">
      <h3 className="text-sm font-semibold text-amber-800 flex items-center gap-1.5 mb-3">
       <span>➕</span> 临时追加配角 / 强敌反派
      </h3>
@@ -526,7 +526,7 @@ function CharacterCard({
      <button
       type="button"
       onClick={(e) => { e.stopPropagation(); onRemove(index) }}
-      className="inline-flex items-center justify-center w-7 h-7 rounded-full text-sm text-gray-400 dark:text-[#98989D]/70 bg-white dark:bg-[#2C2C2E]/70 backdrop-blur-sm border border-gray-200 dark:border-white/[0.08]/60 hover:bg-red-500 hover:text-white hover:border-red-400 transition-all duration-200 shadow-sm"
+      className="inline-flex items-center justify-center w-7 h-7 rounded-full text-sm text-gray-400 dark:text-[#98989D]/70 bg-white dark:bg-[#2C2C2E]/70 backdrop-blur-sm border border-gray-200 dark:border-white/10 hover:bg-red-500 hover:text-white hover:border-red-400 transition-all duration-200 shadow-sm"
       title="删除此角色"
      >
       <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
@@ -640,7 +640,7 @@ function CharacterCard({
       type="button"
       onClick={() => onReroll(index)}
       disabled={isRerolling}
-      className="w-full mt-2 flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-indigo-500 bg-indigo-50 dark:bg-[#0A84FF]/[0.08]/70 border border-indigo-200 dark:border-[#0A84FF]/[0.2] rounded-xl hover:bg-indigo-100 hover:text-indigo-600 disabled:opacity-50 disabled:cursor-wait transition-all"
+      className="w-full mt-2 flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-indigo-500 dark:text-indigo-400 bg-indigo-50 dark:bg-[#0A84FF]/10 border border-indigo-200 dark:border-[#0A84FF]/[0.2] rounded-xl hover:bg-indigo-100 dark:hover:bg-[#0A84FF]/20 hover:text-indigo-600 dark:hover:text-indigo-300 disabled:opacity-50 disabled:cursor-wait transition-all"
      >
       {isRerolling ? (
        <>

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
  fetchChapterContent,
  fetchChapterStream,
+ generateArcContinuation,
+ generateArcSummary,
  generateChapterFromOutline,
  generateChapterOutline,
  generateNovelSummary,
@@ -13,7 +15,7 @@ import { useReadOnlyToast } from '../useReadOnlyToast'
 import ReadOnlyBanner from '../ReadOnlyBanner'
 import NovelTitleBanner from '../NovelTitleBanner'
 import Loading from '../common/Loading'
-import type { Chapter } from '../../types'
+import type { Chapter, StoryArc } from '../../types'
 import TimelinePanel from './TimelinePanel'
 import ChaptersReviewPanel from './ChaptersReviewPanel'
 
@@ -39,6 +41,8 @@ export default function ChapterStep({ onBack }: Props) {
   isNavigatedBack,
   chapters,
   addVolumeSummary, setNovelSummary,
+  arcs, currentArcIndex, arcSummaries,
+  addArc, updateArc, setCurrentArcIndex, addArcSummary,
  } = useGenerationStore()
 
  /* ── 初始化迁移：已有 chapter 但未加入 chapters[] ── */
@@ -133,6 +137,8 @@ export default function ChapterStep({ onBack }: Props) {
   setGenerating(true)
 
   try {
+   const store = useGenerationStore.getState()
+   const currentArc = arcs.length > 0 && currentArcIndex < arcs.length ? arcs[currentArcIndex] : null
    const outline = await generateChapterOutline(
     world,
     characters,
@@ -142,6 +148,11 @@ export default function ChapterStep({ onBack }: Props) {
     style ?? undefined,
     timeline,
     generationConfig.target_total_chapters,
+    generationConfig.words_per_chapter,
+    store.volumeSummaries,
+    store.novelSummary,
+    store.arcSummaries,
+    currentArc,
    )
    setChapterOutline(outline)
    setOutlineCollapsed(false)
@@ -165,6 +176,8 @@ export default function ChapterStep({ onBack }: Props) {
   setStreamTitle('')
 
   try {
+   const store = useGenerationStore.getState()
+   const currentArc = arcs.length > 0 && currentArcIndex < arcs.length ? arcs[currentArcIndex] : null
    const result = await generateChapterFromOutline(
     world,
     characters,
@@ -177,6 +190,10 @@ export default function ChapterStep({ onBack }: Props) {
     style ?? undefined,
     timeline,
     temp_injection, // ← 传递导演加戏指令
+    store.volumeSummaries,
+    store.novelSummary,
+    store.arcSummaries,
+    currentArc,
    )
    setStreamContent(result.content)
    setStreamTitle(result.title)
@@ -321,12 +338,81 @@ export default function ChapterStep({ onBack }: Props) {
      }
     }
    }
+
+   // ── 弧线续写引擎：每 10 章检查弧线状态 ──
+   if (chNum % 10 === 0 && store.arcs.length > 0 && plot) {
+    const arcIdx = store.currentArcIndex
+    const activeArc = store.arcs[arcIdx]
+    if (activeArc && activeArc.status === 'active') {
+     const arcChapter = chNum - activeArc.start_chapter + 1
+     const arcProgress = arcChapter / activeArc.planned_chapters
+
+     // 弧线进度 >= 80%：自动生成下一个弧线规划
+     if (arcProgress >= 0.8) {
+      try {
+       const nextOrder = store.arcs.length + 1
+       const nextStart = activeArc.start_chapter + activeArc.planned_chapters
+       const newArcData = await generateArcContinuation(
+        world, characters, plot,
+        store.timeline,
+        store.volumeSummaries,
+        store.novelSummary,
+        store.arcs.map((a) => ({
+         order: a.order, title: a.title,
+         summary: a.summary, status: a.status,
+        })),
+        nextOrder,
+        nextStart,
+       )
+       const newArc: StoryArc = {
+        ...newArcData,
+        id: crypto.randomUUID(),
+        status: 'planned',
+       }
+       addArc(newArc)
+      } catch {
+       // 弧线规划失败不阻塞主流程
+      }
+     }
+
+     // 弧线完成：生成弧线摘要
+     if (chNum >= activeArc.start_chapter + activeArc.planned_chapters - 1) {
+      try {
+       const arcTl = store.timeline.filter(
+        (t) => t.chapter_number >= activeArc.start_chapter
+         && t.chapter_number <= activeArc.start_chapter + activeArc.planned_chapters - 1,
+       )
+       const arcSummaryResult = await generateArcSummary(
+        { id: activeArc.id, title: activeArc.title,
+          start_chapter: activeArc.start_chapter,
+          end_chapter: activeArc.start_chapter + activeArc.planned_chapters - 1 },
+        arcTl.map((t) => ({
+         chapter_number: t.chapter_number,
+         summary: t.summary,
+         state_changes: t.state_changes,
+        })),
+       )
+       addArcSummary(arcSummaryResult)
+       // 标记当前弧线为 completed，激活下一个
+       updateArc(arcIdx, { ...activeArc, status: 'completed',
+         end_chapter: activeArc.start_chapter + activeArc.planned_chapters - 1 })
+       if (arcIdx + 1 < store.arcs.length) {
+        const nextArc = store.arcs[arcIdx + 1]
+        updateArc(arcIdx + 1, { ...nextArc, status: 'active' })
+        setCurrentArcIndex(arcIdx + 1)
+       }
+      } catch {
+       // 弧线摘要失败不阻塞主流程
+      }
+     }
+    }
+   }
   } catch (e: unknown) {
    setError(e instanceof Error ? e.message : '记忆提取失败')
   } finally {
    setSavingMemory(false)
   }
- }, [chapter, world, characters, addTimelineEntry, addChapter, addVolumeSummary, setNovelSummary])
+ }, [chapter, world, characters, plot, timeline, addTimelineEntry, addChapter, addVolumeSummary, setNovelSummary, arcs, currentArcIndex, arcSummaries, addArc, updateArc, setCurrentArcIndex, addArcSummary])
 
  /* ── 生成下一章 ────────────── */
  const handleNextChapter = () => {
@@ -347,8 +433,18 @@ export default function ChapterStep({ onBack }: Props) {
  const displayContent = streaming ? streamContent : (chapter?.content ?? '')
  const displayTitle = streaming ? streamTitle : (chapter?.title ?? `第 ${chapterNum} 章`)
 
- /* ── 计算进度提示（智能完结） ── */
+ /* ── 计算进度提示（智能完结 + 弧线感知） ── */
  const progressTip = (() => {
+  // 弧线感知模式优先
+  const activeArc = arcs.length > 0 && currentArcIndex < arcs.length ? arcs[currentArcIndex] : null
+  if (activeArc && activeArc.status === 'active') {
+   const arcChapter = chapterNum - activeArc.start_chapter + 1
+   const arcPct = arcChapter / activeArc.planned_chapters
+   if (arcPct >= 0.9) return { text: `🚨 弧线「${activeArc.title}」终章`, color: 'text-red-500 bg-red-50 dark:bg-[#FF3B30]/[0.08] border-red-200 dark:border-[#FF3B30]/[0.2]' }
+   if (arcPct >= 0.7) return { text: `🔥 弧线「${activeArc.title}」高潮`, color: 'text-amber-500 bg-amber-50 dark:bg-[#FF9500]/[0.08] border-amber-200 dark:border-[#FF9500]/[0.2]' }
+   return { text: `📐 弧线「${activeArc.title}」第 ${arcChapter}/${activeArc.planned_chapters} 章 (${Math.round(arcPct * 100)}%)`, color: 'text-purple-500 bg-purple-50 dark:bg-purple-500/[0.08] border-purple-200 dark:border-purple-500/[0.2]' }
+  }
+  // 全书完结模式
   const total = generationConfig.target_total_chapters
   if (!total || total <= 0) return null
   const pct = chapterNum / total
@@ -485,6 +581,85 @@ export default function ChapterStep({ onBack }: Props) {
       </div>
      </div>
     </details>
+
+    {/* ── 弧线管理面板（超长篇） ── */}
+    {arcs.length > 0 && (
+     <details className="mb-4 border border-purple-200 dark:border-purple-500/20 rounded-lg bg-purple-50/50 dark:bg-purple-500/[0.04]">
+      <summary className="px-4 py-2.5 text-sm font-medium text-purple-700 dark:text-purple-300 cursor-pointer hover:bg-purple-100 dark:hover:bg-purple-500/[0.08] rounded-lg transition-colors select-none">
+       📐 弧线管理（{arcs.length} 条弧线 · 当前第 {currentArcIndex + 1} 条）
+      </summary>
+      <div className="p-4 space-y-2 border-t border-purple-200 dark:border-purple-500/20">
+       {arcs.map((arc, idx) => {
+        const isActive = idx === currentArcIndex && arc.status === 'active'
+        const statusIcon = arc.status === 'completed' ? '✅' : arc.status === 'active' ? '🔥' : '⏳'
+        return (
+         <div
+          key={arc.id}
+          className={`p-3 rounded-lg border text-xs ${
+           isActive
+            ? 'border-purple-300 dark:border-purple-500/40 bg-purple-100/50 dark:bg-purple-500/[0.1]'
+            : 'border-gray-200 dark:border-white/[0.08] bg-white dark:bg-white/[0.02]'
+          }`}
+         >
+          <div className="flex items-center justify-between mb-1">
+           <span className="font-medium text-gray-800 dark:text-white/90">
+            {statusIcon} 弧线 {arc.order}：{arc.title}
+           </span>
+           <span className="text-gray-500 dark:text-white/50">
+            第{arc.start_chapter}-{arc.start_chapter + arc.planned_chapters - 1}章
+           </span>
+          </div>
+          {arc.core_conflict && (
+           <p className="text-gray-600 dark:text-white/60 mt-1 line-clamp-2">
+            冲突：{arc.core_conflict}
+           </p>
+          )}
+          {isActive && (
+           <div className="mt-2 w-full bg-gray-200 dark:bg-white/[0.1] rounded-full h-1.5">
+            <div
+             className="bg-purple-500 h-1.5 rounded-full transition-all"
+             style={{
+              width: `${Math.min(100, Math.round(((chapterNum - arc.start_chapter + 1) / arc.planned_chapters) * 100))}%`,
+             }}
+            />
+           </div>
+          )}
+         </div>
+        )
+       })}
+       {/* 手动触发弧线续写 */}
+       {arcs.length > 0 && arcs[arcs.length - 1].status !== 'planned' && (
+        <button
+         className="mt-2 w-full px-3 py-2 text-xs font-medium text-purple-700 dark:text-purple-300 border border-purple-300 dark:border-purple-500/30 rounded-lg hover:bg-purple-100 dark:hover:bg-purple-500/[0.1] transition-colors disabled:opacity-50"
+         disabled={isGenerating}
+         onClick={async () => {
+          if (!world || !characters || !plot) return
+          const lastArc = arcs[arcs.length - 1]
+          try {
+           const nextOrder = arcs.length + 1
+           const nextStart = lastArc.start_chapter + lastArc.planned_chapters
+           const newArcData = await generateArcContinuation(
+            world, characters, plot,
+            timeline,
+            useGenerationStore.getState().volumeSummaries,
+            useGenerationStore.getState().novelSummary,
+            arcs.map((a) => ({ order: a.order, title: a.title, summary: a.summary, status: a.status })),
+            nextOrder,
+            nextStart,
+           )
+           const newArc: StoryArc = { ...newArcData, id: crypto.randomUUID(), status: 'planned' }
+           addArc(newArc)
+          } catch (e) {
+           setError(e instanceof Error ? e.message : '弧线规划失败')
+          }
+         }}
+        >
+         ➕ 规划下一个弧线
+        </button>
+       )}
+      </div>
+     </details>
+    )}
 
     {/* ── 智能完结进度提示 ── */}
     {progressTip && (

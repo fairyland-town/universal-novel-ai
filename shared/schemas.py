@@ -85,6 +85,34 @@ class Act(BaseModel):
     planned_chapters: Optional[int] = Field(default=None, ge=1, description="预计章节数")
 
 
+class StoryArc(BaseModel):
+    """故事弧线 — 超长篇小说的核心结构单元（50-100 章为一个弧线）。"""
+
+    id: str = Field(default_factory=lambda: str(uuid4()))
+    title: str = Field(..., min_length=1, max_length=100, description="弧线标题")
+    summary: str = Field(default="", max_length=2000, description="弧线概要（200-500字）")
+    order: int = Field(..., ge=1, description="弧线序号")
+    planned_chapters: int = Field(default=50, ge=10, le=200, description="预计章节数")
+    start_chapter: int = Field(default=1, ge=1, description="起始章节号")
+    end_chapter: Optional[int] = Field(default=None, description="结束章节号（完成后填充）")
+    status: str = Field(default="planned", description="状态: planned/active/completed")
+    core_conflict: str = Field(default="", max_length=1000, description="本弧线核心冲突")
+    key_characters: list[str] = Field(default_factory=list, description="本弧线重点角色")
+    resolution: str = Field(default="", max_length=1000, description="弧线收束条件/预期结局")
+
+
+class ArcSummary(BaseModel):
+    """弧线级摘要 — 50-100 章的压缩记忆。"""
+
+    arc_id: str = Field(..., description="关联弧线 ID")
+    arc_title: str = Field(default="", description="弧线标题")
+    start_chapter: int = Field(..., description="起始章节号")
+    end_chapter: int = Field(..., description="结束章节号")
+    summary: str = Field(default="", max_length=3000, description="弧线级摘要（500-1000字）")
+    key_events: list[str] = Field(default_factory=list, description="关键事件列表")
+    character_arcs: list[str] = Field(default_factory=list, description="角色弧线变化")
+
+
 class PlotOutline(BaseModel):
     """剧情大纲。"""
 
@@ -93,6 +121,8 @@ class PlotOutline(BaseModel):
     main_characters: list[str] = Field(default_factory=list, description="主要角色 ID 列表")
     core_conflict: str = Field(default="", description="核心冲突")
     acts: list[Act] = Field(default_factory=list, description="分幕/分卷列表")
+    arcs: list[StoryArc] = Field(default_factory=list, description="故事弧线列表（超长篇用）")
+    current_arc_index: int = Field(default=0, ge=0, description="当前活跃弧线索引")
     theme: Optional[str] = Field(default=None, description="主题主旨")
     narrative_perspective: Optional[str] = Field(default=None, description="叙事视角")
     version: int = Field(default=1, ge=1, description="版本号")

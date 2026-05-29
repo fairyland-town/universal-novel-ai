@@ -25,12 +25,32 @@ class LLMClient:
         mock: bool | None = None,
         timeout: int | None = None,
     ) -> None:
-        """优先使用传入参数，未传入时从全局配置读取默认值。"""
-        self.model = model or settings.LLM_MODEL_NAME
-        self.api_key = api_key or settings.LLM_API_KEY
-        self.base_url = base_url or settings.LLM_BASE_URL
-        self.mock = settings.LLM_MOCK if mock is None else mock
-        self._timeout = timeout or settings.LLM_TIMEOUT
+        """优先使用传入参数，未传入时实时从全局配置读取（支持运行时修改）。"""
+        self._override_model = model
+        self._override_api_key = api_key
+        self._override_base_url = base_url
+        self._override_mock = mock
+        self._override_timeout = timeout
+
+    @property
+    def model(self) -> str:
+        return self._override_model or settings.LLM_MODEL_NAME
+
+    @property
+    def api_key(self) -> str:
+        return self._override_api_key or settings.LLM_API_KEY
+
+    @property
+    def base_url(self) -> str:
+        return self._override_base_url or settings.LLM_BASE_URL
+
+    @property
+    def mock(self) -> bool:
+        return settings.LLM_MOCK if self._override_mock is None else self._override_mock
+
+    @property
+    def _timeout(self) -> int:
+        return self._override_timeout or settings.LLM_TIMEOUT
 
     # ------------------------------------------------------------------
     # 非流式生成（一次性返回完整字符串）

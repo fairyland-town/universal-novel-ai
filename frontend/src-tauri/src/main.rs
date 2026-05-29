@@ -4,12 +4,15 @@
 use std::process::{Command, Child};
 use std::sync::Mutex;
 use tauri::Manager;
+#[cfg(target_os = "windows")]
+use std::os::windows::process::CommandExt;
 
 struct BackendProcess(Mutex<Option<Child>>);
 
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_dialog::init())
         .manage(BackendProcess(Mutex::new(None)))
         .setup(|app| {
             // 获取 sidecar 二进制文件路径
@@ -39,7 +42,11 @@ fn main() {
 
             if let Some(path) = sidecar_path {
                 println!("Starting backend sidecar from: {:?}", path);
-                let child = Command::new(&path)
+                let mut cmd = Command::new(&path);
+                // Windows: 隐藏后端控制台窗口
+                #[cfg(target_os = "windows")]
+                cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+                let child = cmd
                     .spawn()
                     .expect("Failed to start backend sidecar");
 

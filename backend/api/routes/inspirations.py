@@ -7,7 +7,7 @@ import logging
 
 from fastapi import APIRouter, Depends
 
-from api.deps import get_workspace
+from api.deps import get_novel_context
 from data.random_ideas_manager import get_random_ideas_manager
 
 logger = logging.getLogger(__name__)
@@ -16,17 +16,18 @@ router = APIRouter(prefix="/api/inspirations", tags=["inspirations"])
 
 
 @router.get("/ideas")
-async def list_ideas(workspace: str = Depends(get_workspace)):
+async def list_ideas(ctx: tuple = Depends(get_novel_context)):
     """返回当前动态脑洞库中的全部预设列表。
 
     前端首次加载 / 刷新页面时调用此接口获取最新脑洞列表。
     """
+    workspace, novel_title = ctx
     manager = get_random_ideas_manager()
-    return {"ideas": manager.get_all(workspace)}
+    return {"ideas": manager.get_all(workspace, novel_title)}
 
 
 @router.post("/consume")
-async def consume_idea(body: dict, workspace: str = Depends(get_workspace)):
+async def consume_idea(body: dict, ctx: tuple = Depends(get_novel_context)):
     """消耗一条脑洞创意，触发后台异步 AI 补货。
 
     请求体：
@@ -37,6 +38,7 @@ async def consume_idea(body: dict, workspace: str = Depends(get_workspace)):
     - ok: true
     - message: 补货已触发（异步执行）
     """
+    workspace, novel_title = ctx
     idea_id = body.get("id", "")
     style = body.get("style", "")
 
@@ -45,7 +47,7 @@ async def consume_idea(body: dict, workspace: str = Depends(get_workspace)):
 
     manager = get_random_ideas_manager()
     # 异步补货，不阻塞主线程
-    await manager.consume(idea_id, style, workspace)
+    await manager.consume(idea_id, style, workspace, novel_title)
 
     return {
         "ok": True,
@@ -55,7 +57,7 @@ async def consume_idea(body: dict, workspace: str = Depends(get_workspace)):
 
 
 @router.post("/ideas/delete")
-async def delete_idea(body: dict, workspace: str = Depends(get_workspace)):
+async def delete_idea(body: dict, ctx: tuple = Depends(get_novel_context)):
     """阅后即焚：物理删除一条已被消耗的脑洞创意。
 
     在前端完结小说或重置创作时调用，将最初被消耗的老脑洞
@@ -68,13 +70,14 @@ async def delete_idea(body: dict, workspace: str = Depends(get_workspace)):
     - ok: true / false
     - message: 操作描述
     """
+    workspace, novel_title = ctx
     idea_id = body.get("id", "")
 
     if not idea_id:
         return {"ok": False, "message": "缺少必要参数 id"}
 
     manager = get_random_ideas_manager()
-    deleted = await manager.delete_idea(idea_id, workspace)
+    deleted = await manager.delete_idea(idea_id, workspace, novel_title)
 
     return {
         "ok": deleted,

@@ -175,7 +175,7 @@ class CloudSyncDriver(StorageDriver):
 
     # ── save_draft ───────────────────────────────────────
 
-    def save_draft(self, data: dict[str, Any], workspace: str = "") -> None:
+    def save_draft(self, data: dict[str, Any], workspace: str = "", novel_title: str = "") -> None:
         """本地写入 + 云端推送（含冲突检测）。
 
         流程：
@@ -187,7 +187,7 @@ class CloudSyncDriver(StorageDriver):
         logger.info("[CloudSync] save_draft 被调用，准备本地写入 + 云端同步")
 
         # Step 1: 本地写入（带 metadata 包裹）
-        local_wrapped_before = self._local.read_wrapped_draft(workspace)
+        local_wrapped_before = self._local.read_wrapped_draft(workspace, novel_title)
 
         old_version = (
             LocalJsonDriver._extract_version(local_wrapped_before) if local_wrapped_before else 0
@@ -200,7 +200,7 @@ class CloudSyncDriver(StorageDriver):
             },
             "data": data,
         }
-        self._local.write_wrapped_draft(new_wrapped, workspace)
+        self._local.write_wrapped_draft(new_wrapped, workspace, novel_title)
 
         # Step 2: 异步检测云端冲突
         async def _sync() -> None:
@@ -272,7 +272,7 @@ class CloudSyncDriver(StorageDriver):
 
     # ── load_draft ───────────────────────────────────────
 
-    def load_draft(self, workspace: str = "") -> dict[str, Any] | None:
+    def load_draft(self, workspace: str = "", novel_title: str = "") -> dict[str, Any] | None:
         """优先加载较新版本的草稿。
 
         流程：
@@ -280,13 +280,13 @@ class CloudSyncDriver(StorageDriver):
         2. 读取本地包裹
         3. 比较 updated_at → 云端更新则覆盖本地再加载；否则直接加载本地
         """
-        local_wrapped = self._local.read_wrapped_draft(workspace)
+        local_wrapped = self._local.read_wrapped_draft(workspace, novel_title)
 
         async def _resolve() -> dict[str, Any] | None:
             cloud_meta = await self._fetch_cloud_metadata(workspace)
             if cloud_meta is None:
                 # 云端不可达，直接读本地
-                return self._local.load_draft(workspace)
+                return self._local.load_draft(workspace, novel_title)
 
             cloud_ts = cloud_meta.get("updated_at", "")
             local_ts = self._extract_meta_updated_at(local_wrapped)
@@ -301,15 +301,15 @@ class CloudSyncDriver(StorageDriver):
                 cloud_wrapped = await self._download_from_cloud(workspace)
                 if cloud_wrapped is not None:
                     # 覆盖本地
-                    self._local.write_wrapped_draft(cloud_wrapped, workspace)
+                    self._local.write_wrapped_draft(cloud_wrapped, workspace, novel_title)
                     return LocalJsonDriver._extract_data(cloud_wrapped)
 
                 logger.warning("云端下载失败，降级使用本地版本")
-                return self._local.load_draft(workspace)
+                return self._local.load_draft(workspace, novel_title)
 
             # 本地版本更新或平齐 → 直接加载本地
             logger.info("本地版本较新或持平，直接加载本地")
-            return self._local.load_draft(workspace)
+            return self._local.load_draft(workspace, novel_title)
 
         try:
             loop = asyncio.get_event_loop()
@@ -321,32 +321,32 @@ class CloudSyncDriver(StorageDriver):
                 return asyncio.run(_resolve())
         except (RuntimeError, Exception) as exc:
             logger.warning("云端加载异常(%s)，降级使用本地: %s", type(exc).__name__, exc)
-            return self._local.load_draft(workspace)
+            return self._local.load_draft(workspace, novel_title)
 
     # ── ideas 暂时仅本地（后续可扩展）─────────────────────
 
-    def save_ideas(self, data: list[dict[str, Any]], workspace: str = "") -> None:
+    def save_ideas(self, data: list[dict[str, Any]], workspace: str = "", novel_title: str = "") -> None:
         """脑洞灵感库当前仅本地持久化，暂不涉及云端同步。"""
-        self._local.save_ideas(data, workspace)
+        self._local.save_ideas(data, workspace, novel_title)
 
-    def load_ideas(self, workspace: str = "") -> list[dict[str, Any]] | None:
+    def load_ideas(self, workspace: str = "", novel_title: str = "") -> list[dict[str, Any]] | None:
         """脑洞灵感库当前仅本地持久化。"""
-        return self._local.load_ideas(workspace)
+        return self._local.load_ideas(workspace, novel_title)
 
     # ── 按章存取（委托给本地驱动） ─────────────────────────
 
-    def save_chapter(self, chapter_number: int, data: dict[str, Any], workspace: str = "") -> None:
+    def save_chapter(self, chapter_number: int, data: dict[str, Any], workspace: str = "", novel_title: str = "") -> None:
         """保存单章正文 — 当前仅本地存储。"""
-        self._local.save_chapter(chapter_number, data, workspace)
+        self._local.save_chapter(chapter_number, data, workspace, novel_title)
 
-    def load_chapter(self, chapter_number: int, workspace: str = "") -> dict[str, Any] | None:
+    def load_chapter(self, chapter_number: int, workspace: str = "", novel_title: str = "") -> dict[str, Any] | None:
         """加载单章正文。"""
-        return self._local.load_chapter(chapter_number, workspace)
+        return self._local.load_chapter(chapter_number, workspace, novel_title)
 
-    def delete_chapter(self, chapter_number: int, workspace: str = "") -> None:
+    def delete_chapter(self, chapter_number: int, workspace: str = "", novel_title: str = "") -> None:
         """删除单章正文文件。"""
-        self._local.delete_chapter(chapter_number, workspace)
+        self._local.delete_chapter(chapter_number, workspace, novel_title)
 
-    def list_chapters(self, workspace: str = "") -> list[dict[str, Any]]:
+    def list_chapters(self, workspace: str = "", novel_title: str = "") -> list[dict[str, Any]]:
         """获取所有章节的元数据列表。"""
-        return self._local.list_chapters(workspace)
+        return self._local.list_chapters(workspace, novel_title)

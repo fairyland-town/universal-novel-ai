@@ -6,7 +6,9 @@ from __future__ import annotations
 - POST /api/archive/save : 关键生成步骤完成后前端主动推存档
 - POST /api/archive/finalize : 小说正式完结时删除草稿文件
 
-所有接口均需携带 X-Test-Passkey 请求头进行数据隔离。
+所有接口均需携带：
+- X-Test-Passkey 请求头（项目名，用于数据隔离）
+- X-Novel-Title 请求头（小说标题，用于子文件夹隔离）
 """
 
 import logging
@@ -14,7 +16,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from api.deps import get_workspace
+from api.deps import get_novel_context
 from data import draft_manager
 from data.random_ideas_manager import get_random_ideas_manager
 
@@ -55,15 +57,11 @@ class SaveDraftRequest(BaseModel):
 
 
 @router.get("/load")
-async def load_draft(workspace: str = Depends(get_workspace)) -> dict:
-    """加载后端物理草稿。
-
-    前端首次打开时调用此接口。
-    若 current_draft.json 存在则返回其全部数据；
-    否则返回 {"draft": null} 表明无草稿。
-    """
+async def load_draft(ctx: tuple = Depends(get_novel_context)) -> dict:
+    """加载后端物理草稿。"""
+    workspace, novel_title = ctx
     try:
-        data = draft_manager.load(workspace)
+        data = draft_manager.load(workspace, novel_title)
         if data is None:
             return {"draft": None}
         return {"draft": data}
@@ -73,14 +71,11 @@ async def load_draft(workspace: str = Depends(get_workspace)) -> dict:
 
 
 @router.post("/save")
-async def save_draft(req: SaveDraftRequest, workspace: str = Depends(get_workspace)) -> dict:
-    """前端主动推送进度到后端物理草稿箱。
-
-    每次成功生成世界观 / 批量生成角色 / 推演大纲 / 生成章节后调用，
-    将整本书的快照写入 current_draft.json。
-    """
+async def save_draft(req: SaveDraftRequest, ctx: tuple = Depends(get_novel_context)) -> dict:
+    """前端主动推送进度到后端物理草稿箱。"""
+    workspace, novel_title = ctx
     try:
-        draft_manager.save(req.model_dump(), workspace)
+        draft_manager.save(req.model_dump(), workspace, novel_title)
         return {"ok": True}
     except Exception as exc:
         logger.exception("存档失败")
@@ -89,16 +84,12 @@ async def save_draft(req: SaveDraftRequest, workspace: str = Depends(get_workspa
 
 @router.patch("/save")
 async def save_draft_incremental(
-    body: dict, workspace: str = Depends(get_workspace)
+    body: dict, ctx: tuple = Depends(get_novel_context)
 ) -> dict:
-    """增量存档 — 只传输变化的字段，后端合并到已有草稿。
-
-    前端 change-detection 检测到哪些字段发生变化后，
-    只将变化的字段通过此接口发送，减少传输量。
-    后端加载已有草稿 → 合并变化字段 → 回写。
-    """
+    """增量存档 — 只传输变化的字段，后端合并到已有草稿。"""
+    workspace, novel_title = ctx
     try:
-        draft_manager.merge_draft(body, workspace)
+        draft_manager.merge_draft(body, workspace, novel_title)
         return {"ok": True}
     except Exception as exc:
         logger.exception("增量存档失败")
@@ -106,31 +97,25 @@ async def save_draft_incremental(
 
 
 @router.post("/finalize")
-async def finalize_novel(body: dict, workspace: str = Depends(get_workspace)) -> dict:
-    """小说正式完结，删除后端物理草稿文件 + 阅后即焚（物理删除被消耗的灵感脑洞）。
-
-    请求体（可选）：
-    - source_inspiration_id: 开书时使用的脑洞灵感 ID，传入后触发物理删除
-
-    双重操作：
-    1. 删除 current_draft.json 草稿文件
-    2. 若 source_inspiration_id 非空，则去 random_ideas.json 中物理删除该脑洞
-    """
+async def finalize_novel(body: dict, ctx: tuple = Depends(get_novel_context)) -> dict:
+    """小说正式完结，删除后端物理草稿文件 + 阅后即焚。"""
+    workspace, novel_title = ctx
     try:
         source_inspiration_id = body.get("source_inspiration_id", "")
 
         # 操作 1：删除物理草稿文件
-        draft_manager.delete(workspace)
+        draft_manager.delete(workspace, novel_title)
 
         # 操作 2：阅后即焚 — 物理删除被消耗的脑洞灵感
         if source_inspiration_id:
             manager = get_random_ideas_manager()
-            deleted = await manager.delete_idea(source_inspiration_id, workspace)
+            deleted = await manager.delete_idea(source_inspiration_id, workspace, novel_title)
             if deleted:
                 logger.info(
-                    "完结时阅后即焚: 脑洞 %s 已物理删除 (workspace=%s)",
+                    "完结时阅后即焚: 脑洞 %s 已物理删除 (workspace=%s, novel=%s)",
                     source_inspiration_id,
                     workspace,
+                    novel_title,
                 )
 
         return {"ok": True}
@@ -140,22 +125,21 @@ async def finalize_novel(body: dict, workspace: str = Depends(get_workspace)) ->
 
 
 @router.get("/exists")
-async def draft_exists(workspace: str = Depends(get_workspace)) -> dict:
+async def draft_exists(ctx: tuple = Depends(get_novel_context)) -> dict:
     """快速检查是否存在草稿。"""
-    return {"exists": draft_manager.exists(workspace)}
+    workspace, novel_title = ctx
+    return {"exists": draft_manager.exists(workspace, novel_title)}
 
 
 # ── 按章存取 API（百万字长篇核心） ─────────────────────────
 
 
 @router.get("/chapters")
-async def list_chapters(workspace: str = Depends(get_workspace)) -> dict:
-    """获取所有章节的元数据列表（不含 content）。
-
-    前端用此接口渲染章节目录/导航，无需加载全部正文。
-    """
+async def list_chapters(ctx: tuple = Depends(get_novel_context)) -> dict:
+    """获取所有章节的元数据列表（不含 content）。"""
+    workspace, novel_title = ctx
     try:
-        metas = draft_manager.list_chapters(workspace)
+        metas = draft_manager.list_chapters(workspace, novel_title)
         return {"chapters": metas}
     except Exception as exc:
         logger.exception("获取章节列表失败")
@@ -163,13 +147,11 @@ async def list_chapters(workspace: str = Depends(get_workspace)) -> dict:
 
 
 @router.get("/chapter/{chapter_number}")
-async def load_chapter(chapter_number: int, workspace: str = Depends(get_workspace)) -> dict:
-    """加载单章正文。
-
-    前端在用户点击某章时按需调用，避免一次性加载全部章节。
-    """
+async def load_chapter(chapter_number: int, ctx: tuple = Depends(get_novel_context)) -> dict:
+    """加载单章正文。"""
+    workspace, novel_title = ctx
     try:
-        data = draft_manager.load_chapter(chapter_number, workspace)
+        data = draft_manager.load_chapter(chapter_number, workspace, novel_title)
         if data is None:
             return {"chapter": None}
         return {"chapter": data}
@@ -180,14 +162,12 @@ async def load_chapter(chapter_number: int, workspace: str = Depends(get_workspa
 
 @router.post("/chapter/{chapter_number}")
 async def save_chapter(
-    chapter_number: int, body: dict, workspace: str = Depends(get_workspace)
+    chapter_number: int, body: dict, ctx: tuple = Depends(get_novel_context)
 ) -> dict:
-    """保存单章正文。
-
-    前端在章节生成完成或用户编辑后调用。
-    """
+    """保存单章正文。"""
+    workspace, novel_title = ctx
     try:
-        draft_manager.save_chapter(chapter_number, body, workspace)
+        draft_manager.save_chapter(chapter_number, body, workspace, novel_title)
         return {"ok": True}
     except Exception as exc:
         logger.exception("保存章节失败: 第%d章", chapter_number)
@@ -195,10 +175,11 @@ async def save_chapter(
 
 
 @router.delete("/chapter/{chapter_number}")
-async def delete_chapter(chapter_number: int, workspace: str = Depends(get_workspace)) -> dict:
+async def delete_chapter(chapter_number: int, ctx: tuple = Depends(get_novel_context)) -> dict:
     """删除单章正文。"""
+    workspace, novel_title = ctx
     try:
-        draft_manager.delete_chapter(chapter_number, workspace)
+        draft_manager.delete_chapter(chapter_number, workspace, novel_title)
         return {"ok": True}
     except Exception as exc:
         logger.exception("删除章节失败: 第%d章", chapter_number)

@@ -4,7 +4,9 @@
 - 原子的 JSON 文件读写（先写 tmp 再 rename，防止写入中断导致文件损坏）
 - 在 JSON 最外层包裹 metadata 对象（updated_at、device_id、version）
 - 原有数据整体放入 data 节点内
-- 支持 workspace 数据隔离：每个 workspace 的数据存放在独立子目录
+- 支持 workspace + novel_title 数据隔离
+
+目录结构：{storage_root}/{workspace}/{novel_title}/
 """
 
 import json
@@ -15,14 +17,10 @@ from pathlib import Path
 from typing import Any
 
 from config.settings import settings
+from data.storage_config import get_storage_root
 from data.storage_driver import StorageDriver
 
 logger = logging.getLogger(__name__)
-
-# ── 文件路径 ──────────────────────────────────────────────
-_DATA_DIR = Path(__file__).resolve().parent
-_DRAFT_PATH = _DATA_DIR / "current_draft.json"
-_IDEAS_PATH = _DATA_DIR / "random_ideas.json"
 
 # ── 元数据 key ───────────────────────────────────────────
 _META_KEY = "metadata"
@@ -34,9 +32,18 @@ def _now_timestamp() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
 
 
-def _workspace_dir(workspace: str) -> Path:
-    """获取指定 workspace 的数据目录路径。"""
-    return _DATA_DIR / "workspaces" / workspace
+def _novel_dir(workspace: str, novel_title: str = "") -> Path:
+    """获取小说数据目录。
+
+    路径：{storage_root}/{workspace}/{novel_title}/
+    如果 novel_title 为空，回退到 {storage_root}/{workspace}/
+    """
+    root = get_storage_root()
+    if workspace:
+        if novel_title:
+            return root / workspace / novel_title
+        return root / workspace
+    return root
 
 
 class LocalJsonDriver(StorageDriver):
@@ -45,32 +52,26 @@ class LocalJsonDriver(StorageDriver):
     以带 metadata 包裹的 JSON 格式持久化到本地文件系统。
     保证原子写入：先写 .json.tmp 临时文件，再 os.replace 覆盖原文件。
 
-    数据隔离：每个 workspace 的数据存放在 data/workspaces/{workspace}/ 子目录。
+    数据隔离：{storage_root}/{workspace}/{novel_title}/
     """
 
     def __init__(
         self,
-        draft_path: Path = _DRAFT_PATH,
-        ideas_path: Path = _IDEAS_PATH,
+        draft_path: Path | None = None,
+        ideas_path: Path | None = None,
     ) -> None:
-        self._draft_path = draft_path
-        self._ideas_path = ideas_path
         # 从环境变量获取设备 ID，默认 local_dev
         self._device_id: str = getattr(settings, "DEVICE_ID", None) or "local_dev"
 
     @staticmethod
-    def _resolve_draft_path(workspace: str) -> Path:
-        """根据 workspace 解析草稿文件路径。"""
-        if workspace:
-            return _workspace_dir(workspace) / "current_draft.json"
-        return _DRAFT_PATH
+    def _resolve_draft_path(workspace: str, novel_title: str = "") -> Path:
+        """根据 workspace 和 novel_title 解析草稿文件路径。"""
+        return _novel_dir(workspace, novel_title) / "current_draft.json"
 
     @staticmethod
-    def _resolve_ideas_path(workspace: str) -> Path:
-        """根据 workspace 解析脑洞文件路径。"""
-        if workspace:
-            return _workspace_dir(workspace) / "random_ideas.json"
-        return _IDEAS_PATH
+    def _resolve_ideas_path(workspace: str, novel_title: str = "") -> Path:
+        """根据 workspace 和 novel_title 解析脑洞文件路径。"""
+        return _novel_dir(workspace, novel_title) / "random_ideas.json"
 
     # ── 元数据工具 ──────────────────────────────────────────
 
@@ -149,21 +150,18 @@ class LocalJsonDriver(StorageDriver):
 
     # ── 公开接口实现 ──────────────────────────────────────
 
-    def save_draft(self, data: dict[str, Any], workspace: str = "") -> None:
+    def save_draft(self, data: dict[str, Any], workspace: str = "", novel_title: str = "") -> None:
         """持久化整本书的快照，外层包裹 metadata。"""
-        draft_path = self._resolve_draft_path(workspace)
-        # 确保 workspace 目录存在
-        if workspace:
-            draft_path.parent.mkdir(parents=True, exist_ok=True)
-        # 读取旧文件以获取 version
+        draft_path = self._resolve_draft_path(workspace, novel_title)
+        draft_path.parent.mkdir(parents=True, exist_ok=True)
         existing = self._atomic_read(draft_path)
         old_version = self._extract_version(existing) if existing else 0
         wrapped = self._wrap_with_metadata(data, old_version)
         self._atomic_write(draft_path, wrapped)
 
-    def load_draft(self, workspace: str = "") -> dict[str, Any] | None:
+    def load_draft(self, workspace: str = "", novel_title: str = "") -> dict[str, Any] | None:
         """从本地 JSON 文件恢复草稿，兼容旧格式。"""
-        draft_path = self._resolve_draft_path(workspace)
+        draft_path = self._resolve_draft_path(workspace, novel_title)
         wrapped = self._atomic_read(draft_path)
         if wrapped is None:
             return None
@@ -171,35 +169,32 @@ class LocalJsonDriver(StorageDriver):
 
     # ── 内部工具（供 CloudSyncDriver 使用）───────────────
 
-    def read_wrapped_draft(self, workspace: str = "") -> dict[str, Any] | None:
+    def read_wrapped_draft(self, workspace: str = "", novel_title: str = "") -> dict[str, Any] | None:
         """读取本地草稿的完整包裹（含 metadata），供云端同步比较时间戳用。"""
-        return self._atomic_read(self._resolve_draft_path(workspace))
+        return self._atomic_read(self._resolve_draft_path(workspace, novel_title))
 
-    def write_wrapped_draft(self, wrapped: dict[str, Any], workspace: str = "") -> None:
+    def write_wrapped_draft(self, wrapped: dict[str, Any], workspace: str = "", novel_title: str = "") -> None:
         """直接写入完整包裹到草稿文件（云端下载后覆盖本地用）。"""
-        draft_path = self._resolve_draft_path(workspace)
-        if workspace:
-            draft_path.parent.mkdir(parents=True, exist_ok=True)
+        draft_path = self._resolve_draft_path(workspace, novel_title)
+        draft_path.parent.mkdir(parents=True, exist_ok=True)
         self._atomic_write(draft_path, wrapped)
 
-    def save_ideas(self, data: list[dict[str, Any]], workspace: str = "") -> None:
+    def save_ideas(self, data: list[dict[str, Any]], workspace: str = "", novel_title: str = "") -> None:
         """持久化脑洞灵感库，外层包裹 metadata。"""
-        ideas_path = self._resolve_ideas_path(workspace)
-        if workspace:
-            ideas_path.parent.mkdir(parents=True, exist_ok=True)
+        ideas_path = self._resolve_ideas_path(workspace, novel_title)
+        ideas_path.parent.mkdir(parents=True, exist_ok=True)
         existing = self._atomic_read(ideas_path)
         old_version = self._extract_version(existing) if existing else 0
         wrapped = self._wrap_with_metadata(data, old_version)
         self._atomic_write(ideas_path, wrapped)
 
-    def load_ideas(self, workspace: str = "") -> list[dict[str, Any]] | None:
+    def load_ideas(self, workspace: str = "", novel_title: str = "") -> list[dict[str, Any]] | None:
         """从本地 JSON 文件恢复脑洞列表，兼容旧格式。"""
-        ideas_path = self._resolve_ideas_path(workspace)
+        ideas_path = self._resolve_ideas_path(workspace, novel_title)
         wrapped = self._atomic_read(ideas_path)
         if wrapped is None:
             return None
         result = self._extract_data(wrapped)
-        # 确保返回 list 类型
         if not isinstance(result, list):
             logger.warning("random_ideas.json 数据格式异常，预期 list 但得到 %s", type(result))
             return None
@@ -208,44 +203,42 @@ class LocalJsonDriver(StorageDriver):
     # ── 按章存取（百万字长篇核心） ─────────────────────────
 
     @staticmethod
-    def _chapters_dir(workspace: str) -> Path:
-        """获取指定 workspace 的章节目录路径。"""
-        if workspace:
-            return _workspace_dir(workspace) / "chapters"
-        return _DATA_DIR / "chapters"
+    def _chapters_dir(workspace: str, novel_title: str = "") -> Path:
+        """获取章节目录路径：{storage_root}/{workspace}/{novel_title}/chapters/"""
+        return _novel_dir(workspace, novel_title) / "chapters"
 
     @staticmethod
-    def _chapter_path(workspace: str, chapter_number: int) -> Path:
+    def _chapter_path(workspace: str, chapter_number: int, novel_title: str = "") -> Path:
         """获取单章文件路径。"""
-        return LocalJsonDriver._chapters_dir(workspace) / f"chapter_{chapter_number:04d}.json"
+        return LocalJsonDriver._chapters_dir(workspace, novel_title) / f"chapter_{chapter_number:04d}.json"
 
-    def save_chapter(self, chapter_number: int, data: dict[str, Any], workspace: str = "") -> None:
+    def save_chapter(self, chapter_number: int, data: dict[str, Any], workspace: str = "", novel_title: str = "") -> None:
         """保存单章正文到独立文件。"""
-        path = self._chapter_path(workspace, chapter_number)
+        path = self._chapter_path(workspace, chapter_number, novel_title)
         path.parent.mkdir(parents=True, exist_ok=True)
         existing = self._atomic_read(path)
         old_version = self._extract_version(existing) if existing else 0
         wrapped = self._wrap_with_metadata(data, old_version)
         self._atomic_write(path, wrapped)
 
-    def load_chapter(self, chapter_number: int, workspace: str = "") -> dict[str, Any] | None:
+    def load_chapter(self, chapter_number: int, workspace: str = "", novel_title: str = "") -> dict[str, Any] | None:
         """加载单章正文。"""
-        path = self._chapter_path(workspace, chapter_number)
+        path = self._chapter_path(workspace, chapter_number, novel_title)
         wrapped = self._atomic_read(path)
         if wrapped is None:
             return None
         return self._extract_data(wrapped)
 
-    def delete_chapter(self, chapter_number: int, workspace: str = "") -> None:
+    def delete_chapter(self, chapter_number: int, workspace: str = "", novel_title: str = "") -> None:
         """删除单章正文文件。"""
-        path = self._chapter_path(workspace, chapter_number)
+        path = self._chapter_path(workspace, chapter_number, novel_title)
         if path.exists():
             path.unlink()
             logger.info("已删除章节文件: %s", path)
 
-    def list_chapters(self, workspace: str = "") -> list[dict[str, Any]]:
+    def list_chapters(self, workspace: str = "", novel_title: str = "") -> list[dict[str, Any]]:
         """获取所有章节的元数据列表（不含 content）。"""
-        chapters_dir = self._chapters_dir(workspace)
+        chapters_dir = self._chapters_dir(workspace, novel_title)
         if not chapters_dir.exists():
             return []
         result = []
@@ -256,7 +249,6 @@ class LocalJsonDriver(StorageDriver):
             data = self._extract_data(wrapped)
             if data is None:
                 continue
-            # 剥离 content 字段，只返回元数据
             meta = {k: v for k, v in data.items() if k != "content"}
             result.append(meta)
         result.sort(key=lambda x: x.get("chapter_number", 0))

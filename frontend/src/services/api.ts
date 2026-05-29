@@ -24,10 +24,19 @@ const PASSKEY_STORAGE_KEY = 'novel_test_passkey'
  * 应用启动时调用：检查 localStorage 中是否已有通行证，
  * 没有则弹出自定义 HTML 输入框（兼容手机浏览器）。
  * 返回 Promise，用户输入正确后 resolve，应用才开始渲染。
+ *
+ * 通行证 = 项目 ID，两者始终同步：
+ * - novel_test_passkey: 当前通行证
+ * - novel_active_project: 当前项目 ID
+ * - novel_projects: 项目列表
  */
 export function initPasskey(): Promise<void> {
   const passkey = localStorage.getItem(PASSKEY_STORAGE_KEY)
-  if (passkey && passkey.trim()) return Promise.resolve()
+  if (passkey && passkey.trim()) {
+    // 已有通行证 → 确保项目列表中有对应条目
+    syncPasskeyToProjects(passkey.trim())
+    return Promise.resolve()
+  }
 
   return new Promise<void>((resolve) => {
     // 注入自定义弹窗（兼容微信/QQ 内置浏览器）
@@ -60,6 +69,8 @@ export function initPasskey(): Promise<void> {
       const val = input.value.trim()
       if (val) {
         localStorage.setItem(PASSKEY_STORAGE_KEY, val)
+        // 同步通行证到项目系统
+        syncPasskeyToProjects(val)
         overlay.remove()
         resolve()
       } else {
@@ -76,6 +87,36 @@ export function initPasskey(): Promise<void> {
   })
 }
 
+/**
+ * 将通行证同步到项目系统 — 确保通行证和项目 ID 一一对应。
+ * 如果项目列表中没有该通行证对应的项目，自动创建。
+ */
+function syncPasskeyToProjects(passkey: string) {
+  const PROJECTS_KEY = 'novel_projects'
+  const ACTIVE_KEY = 'novel_active_project'
+
+  // 设置当前活跃项目
+  localStorage.setItem(ACTIVE_KEY, passkey)
+
+  // 确保项目列表中有该通行证对应的项目
+  try {
+    const projects: { id: string; name: string; createdAt: string; updatedAt: string }[] =
+      JSON.parse(localStorage.getItem(PROJECTS_KEY) ?? '[]')
+    if (!projects.some(p => p.id === passkey)) {
+      const now = new Date().toISOString()
+      projects.unshift({
+        id: passkey,
+        name: `小说项目 (${passkey})`,
+        createdAt: now,
+        updatedAt: now,
+      })
+      localStorage.setItem(PROJECTS_KEY, JSON.stringify(projects))
+    }
+  } catch {
+    // ignore
+  }
+}
+
 /** 从 localStorage 读取已存的通行证（调用前确保 initPasskey 已执行）。 */
 function getPasskey(): string {
   return localStorage.getItem(PASSKEY_STORAGE_KEY) ?? ''
@@ -86,6 +127,26 @@ function getPasskeyHeader(): string {
   const pk = getPasskey()
   // encodeURIComponent 将非 ASCII 字符编码为 %XX，纯 ASCII 字符不变
   return encodeURIComponent(pk)
+}
+
+/** 获取当前小说标题（用于后端子文件夹隔离）。 */
+function getNovelTitle(): string {
+  try {
+    const raw = localStorage.getItem(getProgressKey())
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      return parsed?.state?.novel_title || ''
+    }
+  } catch {
+    // ignore
+  }
+  return ''
+}
+
+/** 获取当前 localStorage key（与项目 ID 挂钩）。 */
+function getProgressKey(): string {
+  const pk = localStorage.getItem('novel_test_passkey')?.trim()
+  return pk ? `novel_factory_progress_${pk}` : 'novel_factory_progress'
 }
 
 /**
@@ -118,6 +179,7 @@ async function post<T>(url: string, body: unknown): Promise<T> {
     headers: {
       'Content-Type': 'application/json',
       'X-Test-Passkey': getPasskeyHeader(),
+      'X-Novel-Title': getNovelTitle(),
     },
     body: JSON.stringify(body),
   })
@@ -135,6 +197,7 @@ async function patch<T>(url: string, body: unknown): Promise<T> {
     headers: {
       'Content-Type': 'application/json',
       'X-Test-Passkey': getPasskeyHeader(),
+      'X-Novel-Title': getNovelTitle(),
     },
     body: JSON.stringify(body),
   })
@@ -223,6 +286,11 @@ export function generateChapterOutline(
   styleProfile?: StyleProfile,
   timeline: TimelineEntry[] = [],
   targetTotalChapters: number | null = null,
+  wordsPerChapter = 3000,
+  volumeSummaries: { volume_number: number; title: string; summary: string }[] = [],
+  novelSummary: { summary: string } | null = null,
+  arcSummaries: { arc_id: string; summary: string }[] = [],
+  currentArc: { title: string; core_conflict: string; resolution: string } | null = null,
 ) {
   return post<ChapterOutline>(`${BASE}/chapter_outline`, {
     world_setting: worldSetting,
@@ -233,6 +301,11 @@ export function generateChapterOutline(
     style_profile: styleProfile ?? null,
     timeline,
     target_total_chapters: targetTotalChapters,
+    words_per_chapter: wordsPerChapter,
+    volume_summaries: volumeSummaries,
+    novel_summary: novelSummary,
+    arc_summaries: arcSummaries,
+    current_arc: currentArc,
   })
 }
 
@@ -250,6 +323,10 @@ export function generateChapterFromOutline(
   styleProfile?: StyleProfile,
   timeline: TimelineEntry[] = [],
   tempInjection?: string | null,
+  volumeSummaries: { volume_number: number; title: string; summary: string }[] = [],
+  novelSummary: { summary: string } | null = null,
+  arcSummaries: { arc_id: string; summary: string }[] = [],
+  currentArc: { title: string; core_conflict: string; resolution: string } | null = null,
 ) {
   return post<Chapter>(`${BASE}/chapter_from_outline`, {
     world_setting: worldSetting,
@@ -263,6 +340,10 @@ export function generateChapterFromOutline(
     style_profile: styleProfile ?? null,
     timeline,
     temp_injection: tempInjection ?? null,
+    volume_summaries: volumeSummaries,
+    novel_summary: novelSummary,
+    arc_summaries: arcSummaries,
+    current_arc: currentArc,
   })
 }
 
@@ -375,7 +456,7 @@ export interface IdeaItemData {
 export async function fetchIdeas(): Promise<{ ideas: IdeaItemData[] }> {
   try {
     const r = await fetch(INSPIRATIONS_BASE + '/ideas', {
-      headers: { 'X-Test-Passkey': getPasskeyHeader() },
+      headers: { 'X-Test-Passkey': getPasskeyHeader(), 'X-Novel-Title': getNovelTitle() },
     })
     if (!r.ok) {
       console.warn('[fetchIdeas] API 返回非 200:', r.status, r.statusText)
@@ -474,7 +555,7 @@ export function saveDraftToBackend(state: {
 /** 从后端物理草稿箱加载整本书的快照。 */
 export function loadDraftFromBackend() {
   return fetch(`${ARCHIVE_BASE}/load`, {
-    headers: { 'X-Test-Passkey': getPasskeyHeader() },
+    headers: { 'X-Test-Passkey': getPasskeyHeader(), 'X-Novel-Title': getNovelTitle() },
   }).then((r) => {
     if (!r.ok) throw new Error('加载草稿失败')
     return r.json() as Promise<{ draft: Record<string, unknown> | null }>
@@ -502,7 +583,7 @@ export function finalizeDraftBackend(sourceInspirationId?: string) {
 export async function fetchChapterMetaList(): Promise<{ chapters: Record<string, unknown>[] }> {
   try {
     const r = await fetch(`${ARCHIVE_BASE}/chapters`, {
-      headers: { 'X-Test-Passkey': getPasskeyHeader() },
+      headers: { 'X-Test-Passkey': getPasskeyHeader(), 'X-Novel-Title': getNovelTitle() },
     })
     if (!r.ok) return { chapters: [] }
     const data = await r.json()
@@ -516,7 +597,7 @@ export async function fetchChapterMetaList(): Promise<{ chapters: Record<string,
 export async function fetchChapterContent(chapterNumber: number): Promise<Record<string, unknown> | null> {
   try {
     const r = await fetch(`${ARCHIVE_BASE}/chapter/${chapterNumber}`, {
-      headers: { 'X-Test-Passkey': getPasskeyHeader() },
+      headers: { 'X-Test-Passkey': getPasskeyHeader(), 'X-Novel-Title': getNovelTitle() },
     })
     if (!r.ok) return null
     const data = await r.json()
@@ -587,6 +668,7 @@ export async function fetchChapterStream(
     headers: {
       'Content-Type': 'application/json',
       'X-Test-Passkey': getPasskeyHeader(),
+      'X-Novel-Title': getNovelTitle(),
     },
     body: JSON.stringify({
       world_setting: worldSetting,
@@ -697,4 +779,99 @@ export function generateNovelSummary(
     volume_summaries: volumeSummaries,
     world_description: worldDescription,
   })
+}
+
+/* ── 弧线续写引擎 ─────────────────────────────── */
+
+interface ArcContinuationResponse {
+  title: string
+  summary: string
+  order: number
+  planned_chapters: number
+  start_chapter: number
+  end_chapter: number | null
+  status: string
+  core_conflict: string
+  key_characters: string[]
+  resolution: string
+}
+
+interface ArcSummaryResponse {
+  arc_id: string
+  arc_title: string
+  start_chapter: number
+  end_chapter: number
+  summary: string
+  key_events: string[]
+  character_arcs: string[]
+}
+
+export function generateArcContinuation(
+  worldSetting: WorldSetting,
+  characters: Character[],
+  plotOutline: PlotOutline,
+  timeline: TimelineEntry[],
+  volumeSummaries: { volume_number: number; title: string; summary: string }[],
+  novelSummary: { summary: string } | null,
+  currentArcs: { order: number; title: string; summary: string; status: string }[],
+  nextArcOrder: number,
+  nextStartChapter: number,
+) {
+  return post<ArcContinuationResponse>(`${BASE}/arc_continuation`, {
+    world_setting: worldSetting,
+    characters,
+    plot_outline: plotOutline,
+    timeline,
+    volume_summaries: volumeSummaries,
+    novel_summary: novelSummary,
+    current_arcs: currentArcs,
+    next_arc_order: nextArcOrder,
+    next_start_chapter: nextStartChapter,
+  })
+}
+
+export function generateArcSummary(
+  arc: { id: string; title: string; start_chapter: number; end_chapter: number },
+  chapterSummaries: { chapter_number: number; summary: string; state_changes?: string }[],
+) {
+  return post<ArcSummaryResponse>(`${BASE}/arc_summary`, {
+    arc,
+    chapter_summaries: chapterSummaries,
+  })
+}
+
+/* ── 存储配置 API ─────────────────────────────── */
+
+const CONFIG_BASE = `${API_BASE}/api/config`
+
+interface StorageConfigResponse {
+  storage_root: string
+  is_default: boolean
+  config_file: string
+}
+
+/** 获取当前存储配置。 */
+export async function getStorageConfig(): Promise<StorageConfigResponse> {
+  const r = await fetch(`${CONFIG_BASE}/storage`, {
+    headers: { 'X-Test-Passkey': getPasskeyHeader() },
+  })
+  if (!r.ok) throw new Error('获取存储配置失败')
+  return r.json()
+}
+
+/** 修改存储根目录。 */
+export async function setStorageConfig(storageRoot: string): Promise<{ ok: boolean; storage_root: string }> {
+  const r = await fetch(`${CONFIG_BASE}/storage`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Test-Passkey': getPasskeyHeader(),
+    },
+    body: JSON.stringify({ storage_root: storageRoot }),
+  })
+  if (!r.ok) {
+    const detail = (await r.json().catch(() => null))?.detail ?? r.statusText
+    throw new Error(detail)
+  }
+  return r.json()
 }

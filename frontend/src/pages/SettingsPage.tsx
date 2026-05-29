@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { Key, FolderOpen, Cpu, Info, ExternalLink, Check, Eye, EyeOff, AlertTriangle } from 'lucide-react'
-import { getApiBase } from '../lib/tauri'
+import { getApiBase, isTauri } from '../lib/tauri'
+import { getStorageConfig, setStorageConfig } from '../services/api'
 
 const inputCls =
   'bg-black/[0.02] dark:bg-[#1C1C1E] border border-black/[0.12] dark:border-white/[0.1] text-[#1D1D1F] dark:text-white placeholder:text-[#86868B] dark:placeholder:text-[#98989D] rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-[#007AFF] dark:focus:border-[#64D2FF] focus:ring-4 focus:ring-[#007AFF]/10 dark:focus:ring-[#64D2FF]/20 transition-all w-full'
@@ -33,6 +34,13 @@ export default function SettingsPage() {
   const [providerChanged, setProviderChanged] = useState(false)
   const [useFullUrl, setUseFullUrl] = useState(false)
 
+  // 存储路径状态
+  const [storageRoot, setStorageRoot] = useState('')
+  const [storageIsDefault, setStorageIsDefault] = useState(true)
+  const [storageInput, setStorageInput] = useState('')
+  const [storageSaved, setStorageSaved] = useState(false)
+  const [storageLoading, setStorageLoading] = useState(true)
+
   const apiBase = getApiBase()
 
   useEffect(() => {
@@ -50,6 +58,16 @@ export default function SettingsPage() {
       })
       .catch(() => {})
       .finally(() => setLoading(false))
+
+    // 加载存储配置
+    getStorageConfig()
+      .then((data) => {
+        setStorageRoot(data.storage_root)
+        setStorageInput(data.storage_root)
+        setStorageIsDefault(data.is_default)
+      })
+      .catch(() => {})
+      .finally(() => setStorageLoading(false))
   }, [apiBase])
 
   const handleModelChange = (val: string) => {
@@ -98,6 +116,35 @@ export default function SettingsPage() {
   }
 
   const currentModel = MODELS.find((m) => m.value === modelName)
+
+  const handleStorageSave = async () => {
+    if (!storageInput.trim()) return
+    try {
+      const res = await setStorageConfig(storageInput.trim())
+      setStorageRoot(res.storage_root)
+      setStorageInput(res.storage_root)
+      setStorageIsDefault(false)
+      setStorageSaved(true)
+      setTimeout(() => setStorageSaved(false), 2000)
+    } catch {}
+  }
+
+  const handleBrowseFolder = async () => {
+    if (!isTauri()) return
+    try {
+      const { open } = await import('@tauri-apps/plugin-dialog')
+      const selected = await open({
+        directory: true,
+        multiple: false,
+        title: '选择存储根目录',
+      })
+      if (selected) {
+        setStorageInput(selected as string)
+      }
+    } catch (e) {
+      console.warn('文件夹选择失败:', e)
+    }
+  }
 
   return (
     <div className="max-w-3xl mx-auto space-y-6">
@@ -250,11 +297,48 @@ export default function SettingsPage() {
             <p className="text-[#86868B] dark:text-[#98989D] text-sm">小说数据和草稿的存储位置</p>
           </div>
         </div>
+
+        {/* 当前路径显示 */}
         <div className="flex items-center gap-3 p-3 bg-black/[0.02] dark:bg-white/[0.04] rounded-xl border border-black/[0.06] dark:border-white/[0.08]">
           <FolderOpen className="w-4 h-4 text-[#86868B] dark:text-[#98989D]" />
-          <span className="text-sm text-[#1D1D1F] dark:text-white font-mono flex-1">%APPDATA%/NovelForge/data</span>
-          <span className="text-[11px] bg-black/[0.04] dark:bg-white/[0.08] text-[#86868B] dark:text-[#98989D] px-2 py-0.5 rounded-full font-medium">默认</span>
+          <span className="text-sm text-[#1D1D1F] dark:text-white font-mono flex-1">
+            {storageLoading ? '加载中...' : storageRoot}
+          </span>
+          {storageIsDefault && (
+            <span className="text-[11px] bg-black/[0.04] dark:bg-white/[0.08] text-[#86868B] dark:text-[#98989D] px-2 py-0.5 rounded-full font-medium">默认</span>
+          )}
         </div>
+
+        {/* 修改路径 */}
+        <div>
+          <label className="block text-xs font-medium text-[#86868B] dark:text-[#98989D] mb-1.5">修改存储路径</label>
+          <div className="flex gap-2">
+            <input
+              value={storageInput}
+              onChange={(e) => setStorageInput(e.target.value)}
+              placeholder="D:\小说数据"
+              className={`flex-1 ${inputCls}`}
+            />
+            {isTauri() && (
+              <button
+                onClick={handleBrowseFolder}
+                className="flex items-center gap-1.5 px-3 py-2.5 bg-black/[0.02] dark:bg-white/[0.04] border border-black/[0.12] dark:border-white/[0.1] rounded-xl text-[#007AFF] dark:text-[#64D2FF] text-sm hover:bg-black/[0.04] dark:hover:bg-white/[0.06] transition-colors flex-shrink-0"
+              >
+                <FolderOpen className="w-4 h-4" /> 浏览
+              </button>
+            )}
+          </div>
+          <p className="text-[11px] text-[#86868B] dark:text-[#98989D]/60 mt-1">
+            修改后影响新建项目，已有项目不受影响。目录结构：{`{路径}/{项目名}/{书名}/`}
+          </p>
+        </div>
+
+        <button onClick={handleStorageSave}
+          disabled={!storageInput.trim() || storageInput.trim() === storageRoot}
+          className="bg-[#007AFF] dark:bg-[#0A84FF] hover:bg-[#0066D6] dark:hover:bg-[#0070E0] text-white shadow-sm font-medium rounded-xl text-sm px-5 py-2.5 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+        >
+          {storageSaved ? <span className="flex items-center gap-1.5"><Check className="w-4 h-4" /> 已保存</span> : '修改路径'}
+        </button>
       </div>
 
       {/* ── 关于 ── */}
@@ -264,7 +348,7 @@ export default function SettingsPage() {
           <h2 className="text-[#1D1D1F] dark:text-white font-semibold text-sm">关于</h2>
         </div>
         <div className="text-sm text-[#86868B] dark:text-[#98989D] space-y-1.5 pl-[52px]">
-          <p>NovelForge Desktop v0.1.0</p>
+          <p>NovelForge Desktop v0.2.0</p>
           <p>基于 Tauri v2 + React + FastAPI 构建</p>
           <p className="text-xs text-[#86868B]/70 dark:text-[#98989D]/60">数据完全本地存储，不上传任何内容到云端</p>
         </div>

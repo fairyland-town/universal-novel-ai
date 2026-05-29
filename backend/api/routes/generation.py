@@ -12,10 +12,12 @@ from pydantic import BaseModel, Field
 from services.generation_service import GenerationService, GenerationServiceError
 
 from shared.schemas import (
+    ArcSummary,
     Chapter,
     ChapterOutline,
     Character,
     PlotOutline,
+    StoryArc,
     StyleProfile,
     TimelineEntry,
     WorldSetting,
@@ -182,6 +184,13 @@ class GenerateChapterOutlineRequest(BaseModel):
     target_total_chapters: int | None = Field(
         default=None, ge=1, description="预期完结章数（可为空，传入后触发智能完结控场）"
     )
+    words_per_chapter: int = Field(
+        default=3000, ge=500, le=50000, description="单章目标字数"
+    )
+    volume_summaries: list[dict] = Field(default_factory=list, description="卷级摘要列表")
+    novel_summary: dict | None = Field(default=None, description="全书摘要")
+    arc_summaries: list[dict] = Field(default_factory=list, description="弧线级摘要列表")
+    current_arc: dict | None = Field(default=None, description="当前活跃弧线")
 
 
 @router.post("/chapter_outline", response_model=ChapterOutline)
@@ -197,6 +206,11 @@ async def generate_chapter_outline(req: GenerateChapterOutlineRequest) -> Chapte
             style_profile=req.style_profile,
             timeline=req.timeline or None,
             target_total_chapters=req.target_total_chapters,
+            words_per_chapter=req.words_per_chapter,
+            volume_summaries=req.volume_summaries or None,
+            novel_summary=req.novel_summary,
+            arc_summaries=req.arc_summaries or None,
+            current_arc=req.current_arc,
         )
     except GenerationServiceError as exc:
         logger.exception("章内细纲生成失败")
@@ -231,6 +245,10 @@ class GenerateChapterFromOutlineRequest(BaseModel):
     temp_injection: str | None = Field(
         default=None, max_length=1000, description="【导演模式】本章临时加戏指令"
     )
+    volume_summaries: list[dict] = Field(default_factory=list, description="卷级摘要列表")
+    novel_summary: dict | None = Field(default=None, description="全书摘要")
+    arc_summaries: list[dict] = Field(default_factory=list, description="弧线级摘要列表")
+    current_arc: dict | None = Field(default=None, description="当前活跃弧线")
 
 
 @router.post("/chapter_from_outline", response_model=Chapter)
@@ -251,6 +269,10 @@ async def generate_chapter_from_outline(
             style_profile=req.style_profile,
             timeline=req.timeline or None,
             temp_injection=req.temp_injection,
+            volume_summaries=req.volume_summaries or None,
+            novel_summary=req.novel_summary,
+            arc_summaries=req.arc_summaries or None,
+            current_arc=req.current_arc,
         )
     except GenerationServiceError as exc:
         logger.exception("章节扩写失败")
@@ -578,4 +600,63 @@ async def generate_novel_summary(req: NovelSummaryRequest) -> dict:
         )
         return result
     except GenerationServiceError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+# ── 弧线续写引擎 API ─────────────────────────────────
+
+
+class ArcContinuationRequest(BaseModel):
+    """弧线续写规划请求。"""
+
+    world_setting: WorldSetting = Field(..., description="世界观设定")
+    characters: list[Character] = Field(..., min_length=1, description="角色列表")
+    plot_outline: PlotOutline = Field(..., description="剧情大纲")
+    timeline: list[TimelineEntry] = Field(default_factory=list, description="全量时间线")
+    volume_summaries: list[dict] = Field(default_factory=list, description="卷级摘要列表")
+    novel_summary: dict | None = Field(default=None, description="全书摘要")
+    current_arcs: list[dict] = Field(default_factory=list, description="已规划的弧线列表")
+    next_arc_order: int = Field(..., ge=1, description="新弧线序号")
+    next_start_chapter: int = Field(..., ge=1, description="新弧线起始章节号")
+
+
+class ArcSummaryRequest(BaseModel):
+    """弧线级摘要生成请求。"""
+
+    arc: dict = Field(..., description="弧线信息 {id, title, start_chapter, end_chapter}")
+    chapter_summaries: list[dict] = Field(..., description="本弧线内各章摘要列表")
+
+
+@router.post("/arc_continuation")
+async def generate_arc_continuation(req: ArcContinuationRequest) -> dict:
+    """基于全书状态生成下一个故事弧线规划。"""
+    try:
+        result = await _service.generate_arc_continuation(
+            world_setting=req.world_setting,
+            characters=req.characters,
+            plot_outline=req.plot_outline,
+            timeline=req.timeline,
+            volume_summaries=req.volume_summaries,
+            novel_summary=req.novel_summary,
+            current_arcs=req.current_arcs,
+            next_arc_order=req.next_arc_order,
+            next_start_chapter=req.next_start_chapter,
+        )
+        return result
+    except GenerationServiceError as exc:
+        logger.exception("弧线续写规划生成失败")
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@router.post("/arc_summary")
+async def generate_arc_summary(req: ArcSummaryRequest) -> dict:
+    """将一个完整弧线的剧情压缩为弧线级摘要。"""
+    try:
+        result = await _service.generate_arc_summary(
+            arc=req.arc,
+            chapter_summaries=req.chapter_summaries,
+        )
+        return result
+    except GenerationServiceError as exc:
+        logger.exception("弧线级摘要生成失败")
         raise HTTPException(status_code=500, detail=str(exc)) from exc
